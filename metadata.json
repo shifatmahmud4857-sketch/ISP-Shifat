@@ -1,0 +1,6 @@
+{
+  "name": "ISP Billing Manager",
+  "description": "Offline-first bilingual (Bangla & English) WiFi ISP customer, billing, daily collection, auto-closing reminder, and report manager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

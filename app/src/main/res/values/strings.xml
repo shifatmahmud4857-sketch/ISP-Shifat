@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">ISP Billing Manager</string>
+    <string name="developer_credit_line1">Developer By Shifat Mahmud</string>
+    <string name="developer_credit_line2">Banskhali, Chittagong, Bangladesh</string>
+    <string name="notif_channel_billing">Billing Reminders</string>
+    <string name="notif_channel_billing_desc">Due date and upcoming line closing reminders</string>
+</resources>
