@@ -169,6 +169,12 @@ fun MonthlyExpenseScreen(
             CategoryTotalItem(cat, list.sumOf { it.amountMinor }, list.size)
         }.sortedByDescending { it.totalMinor }
     }
+    val dailyBreakdown = remember(monthExpenses) {
+        monthExpenses.groupBy { it.expenseDateEpochDay }
+            .entries
+            .sortedByDescending { it.key }
+            .map { (day, list) -> Triple(day, list.sumOf { it.amountMinor }, list.size) }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("monthly_expense_screen"),
@@ -195,6 +201,40 @@ fun MonthlyExpenseScreen(
         if (categoryTotals.isNotEmpty()) {
             item {
                 CategoryBreakdownCard(title = s.categoryBreakdownTitle, items = categoryTotals)
+            }
+        }
+
+        if (dailyBreakdown.isNotEmpty()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(s.dailyExpensesTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Navy900)
+                        dailyBreakdown.forEachIndexed { idx, (day, total, count) ->
+                            if (idx > 0) HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(DateUtils.formatDate(day, s.language), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text("${DateUtils.formatNumber(count, s.language)} ${s.expensesUnit}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    text = "-${DateUtils.formatMoney(total, s.language, true)}",
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusOverdue
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

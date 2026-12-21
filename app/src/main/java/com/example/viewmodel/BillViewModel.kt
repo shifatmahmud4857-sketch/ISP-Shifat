@@ -113,8 +113,10 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         val todayHanded = todayBills.filter { it.isHandedOver }.sumOf { it.amountMinor }
         val totalIncomeAll = bills.sumOf { it.amountMinor }
         val totalExpenseAll = expenses.sumOf { it.amountMinor }
-        val totalHandedAll = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
-        val totalPendingAll = bills.filter { !it.isHandedOver }.sumOf { it.amountMinor }
+        val totalHandedBills = bills.filter { it.isHandedOver }
+        val totalPendingBills = bills.filter { !it.isHandedOver }
+        val totalHandedAll = totalHandedBills.sumOf { it.amountMinor }
+        val totalPendingAll = totalPendingBills.sumOf { it.amountMinor }
         val totalCustomers = bills.map { it.customerId.uppercase() }.distinct().size
         val upcoming = reminders
             .filter { it.reminderEpochDay >= today - 1L }
@@ -136,6 +138,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             todayPendingMinor = todayTotal - todayHanded,
             totalHandedOverAllMinor = totalHandedAll,
             totalPendingAllMinor = totalPendingAll,
+            totalHandedOverBillCount = totalHandedBills.size,
+            totalPendingBillCount = totalPendingBills.size,
             totalCustomerCount = totalCustomers,
             monthTotalMinor = monthBills.sumOf { it.amountMinor },
             monthBillCount = monthBills.size,
@@ -162,6 +166,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             todayPendingMinor = 0L,
             totalHandedOverAllMinor = 0L,
             totalPendingAllMinor = 0L,
+            totalHandedOverBillCount = 0,
+            totalPendingBillCount = 0,
             totalCustomerCount = 0,
             monthTotalMinor = 0L,
             monthBillCount = 0,
@@ -526,7 +532,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
                     report = report,
                     fileNamePrefix = "bill_monthly_summary_$yearMonth",
                     targetUri = targetUri,
-                    monthExpenseMinor = monthExpenses.sumOf { it.amountMinor }
+                    monthExpenseMinor = monthExpenses.sumOf { it.amountMinor },
+                    monthExpenses = monthExpenses
                 )
             } else {
                 val monthBills = allBills.value.filter { it.yearMonth == yearMonth }

@@ -259,6 +259,8 @@ data class DashboardState(
     val todayPendingMinor: Long,
     val totalHandedOverAllMinor: Long,
     val totalPendingAllMinor: Long,
+    val totalHandedOverBillCount: Int,
+    val totalPendingBillCount: Int,
     val totalCustomerCount: Int,
     val monthTotalMinor: Long,
     val monthBillCount: Int,

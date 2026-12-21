@@ -300,6 +300,54 @@ private fun CustomerDetailView(
             }
         }
 
+        item {
+            val byMonth = remember(summary.bills) {
+                summary.bills.groupBy { it.yearMonth }
+                    .entries
+                    .sortedByDescending { it.key }
+                    .map { (ym, list) -> Triple(ym, list.sumOf { it.amountMinor }, list.size) }
+            }
+            if (byMonth.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = s.monthlyReportTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Navy900
+                        )
+                        byMonth.forEach { (ym, amt, cnt) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${DateUtils.formatMonthLabel(ym, s.language)} (${DateUtils.formatNumber(cnt, s.language)} ${s.billsUnit})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = DateUtils.formatMoney(amt, s.language, true),
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusPaid
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         items(summary.bills, key = { it.id }) { bill ->
             BillRecordCard(
                 bill = bill,

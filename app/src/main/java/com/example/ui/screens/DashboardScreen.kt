@@ -224,7 +224,7 @@ fun DashboardScreen(
                     DashboardKpiCard(
                         icon = Icons.Rounded.CheckCircle,
                         accent = StatusPaid,
-                        label = s.dashTodayHandedOver,
+                        label = "${s.dashTodayHandedOver} (${DateUtils.formatNumber(state.totalHandedOverBillCount, s.language)} ${s.billsUnit})",
                         value = DateUtils.formatMoney(state.totalHandedOverAllMinor, s.language),
                         modifier = Modifier
                             .weight(1f)
@@ -233,7 +233,7 @@ fun DashboardScreen(
                     DashboardKpiCard(
                         icon = Icons.Rounded.Schedule,
                         accent = StatusPartial,
-                        label = s.dashTodayPending,
+                        label = "${s.dashTodayPending} (${DateUtils.formatNumber(state.totalPendingBillCount, s.language)} ${s.billsUnit})",
                         value = DateUtils.formatMoney(state.totalPendingAllMinor, s.language),
                         modifier = Modifier
                             .weight(1f)

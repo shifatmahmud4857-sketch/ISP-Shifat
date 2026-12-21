@@ -192,19 +192,21 @@ object ReportExporter {
         report: MonthlyReport,
         fileNamePrefix: String,
         targetUri: Uri? = null,
-        monthExpenseMinor: Long = 0L
+        monthExpenseMinor: Long = 0L,
+        monthExpenses: List<ExpenseEntity> = emptyList()
     ): Result<File?> = withContext(Dispatchers.IO) {
         runCatching {
             val monthLabel = DateUtils.formatMonthLabel(report.yearMonth, AppLanguage.EN)
-            val netMinor = report.totalMinor - monthExpenseMinor
+            val resolvedExpenseMinor = if (monthExpenses.isNotEmpty()) monthExpenses.sumOf { it.amountMinor } else monthExpenseMinor
+            val netMinor = report.totalMinor - resolvedExpenseMinor
             val summaryItems = listOf(
                 "Collection" to DateUtils.formatMoneyPdf(report.totalMinor),
-                "Expense" to DateUtils.formatMoneyPdf(monthExpenseMinor),
+                "Expense" to DateUtils.formatMoneyPdf(resolvedExpenseMinor),
                 "Net Balance" to DateUtils.formatMoneyPdf(netMinor),
                 "Handed / Pending" to "${DateUtils.formatMoneyPdf(report.handedOverMinor)} / ${DateUtils.formatMoneyPdf(report.pendingMinor)}"
             )
-            val headers = listOf("#", "Date", "Customers", "Bills", "Collection")
-            val weights = listOf(0.6f, 2.2f, 1.1f, 0.9f, 1.6f)
+            val headers = listOf("#", "Date / Expense", "Customers / Cat", "Bills", "Amount")
+            val weights = listOf(0.6f, 2.2f, 1.3f, 0.7f, 1.6f)
             val rows = report.days.map { row ->
                 listOf(
                     row.dayOfMonth.toString(),
@@ -212,6 +214,17 @@ object ReportExporter {
                     row.customerCount.toString(),
                     row.billCount.toString(),
                     DateUtils.formatMoneyPdf(row.totalMinor)
+                )
+            }.toMutableList()
+            monthExpenses.sortedWith(compareBy({ it.expenseDateEpochDay }, { it.id })).forEach { exp ->
+                rows.add(
+                    listOf(
+                        "EXP",
+                        "${DateUtils.formatDateIso(exp.expenseDateEpochDay)} - ${exp.description.ifBlank { exp.category }}",
+                        exp.category,
+                        "1",
+                        "-${DateUtils.formatMoneyPdf(exp.amountMinor)}"
+                    )
                 )
             }
             writePdfDocument(
@@ -294,15 +307,15 @@ object ReportExporter {
         val colWidths = weights.map { (it / totalWeight) * contentWidth }
 
         fun drawHeader(canvas: android.graphics.Canvas, pageNum: Int): Float {
-            canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 72f, navyPaint)
-            canvas.drawRect(0f, 68f, PAGE_WIDTH.toFloat(), 72f, accentPaint)
-            canvas.drawText(title, MARGIN_H, 29f, whiteBold)
-            canvas.drawText(subtitle, MARGIN_H, 48f, whiteSub)
+            canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 76f, navyPaint)
+            canvas.drawRect(0f, 72f, PAGE_WIDTH.toFloat(), 76f, accentPaint)
+            canvas.drawText(title, MARGIN_H, 28f, whiteBold)
+            canvas.drawText("$subtitle  •  Banskhali, Chittagong, Bangladesh  •  01859214857", MARGIN_H, 48f, whiteSub)
             val rightTop = "Page $pageNum"
-            canvas.drawText(rightTop, PAGE_WIDTH - MARGIN_H - whiteSub.measureText(rightTop), 29f, whiteSub)
+            canvas.drawText(rightTop, PAGE_WIDTH - MARGIN_H - whiteSub.measureText(rightTop), 28f, whiteSub)
             val genText = "Generated: ${DateUtils.formatDate(DateUtils.todayEpochDay(), AppLanguage.EN)}"
-            canvas.drawText(genText, PAGE_WIDTH - MARGIN_H - whiteSub.measureText(genText), 48f, whiteSub)
-            return 86f
+            canvas.drawText(genText, PAGE_WIDTH - MARGIN_H - whiteSub.measureText(genText), 63f, whiteSub)
+            return 88f
         }
 
         fun drawFooter(canvas: android.graphics.Canvas) {
