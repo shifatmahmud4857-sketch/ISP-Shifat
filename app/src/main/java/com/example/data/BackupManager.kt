@@ -11,12 +11,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 data class BillBackupPayload(
-    val schemaVersion: Int = 3,
+    val schemaVersion: Int = 4,
     val appName: String = "Bill Collect",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val bills: List<BillRecordEntity> = emptyList(),
     val auditLogs: List<AuditLogEntity> = emptyList(),
-    val reminders: List<BillReminderEntity> = emptyList()
+    val reminders: List<BillReminderEntity> = emptyList(),
+    val expenses: List<ExpenseEntity> = emptyList(),
+    val expenseAuditLogs: List<ExpenseAuditLogEntity> = emptyList()
 )
 
 class BackupManager(private val context: Context) {

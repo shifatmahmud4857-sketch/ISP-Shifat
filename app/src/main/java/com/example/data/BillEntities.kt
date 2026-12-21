@@ -29,6 +29,19 @@ object BillConstants {
         "বাহার উল্লাহ"
     )
 
+    val EXPENSE_CATEGORIES = listOf(
+        "অফিস ভাড়া",
+        "ইন্টারনেট ব্যান্ডউইথ বিল",
+        "বিদ্যুৎ বিল",
+        "কর্মচারীর বেতন",
+        "যাতায়াত খরচ",
+        "খাবার খরচ",
+        "যন্ত্রপাতি কেনা",
+        "রাউটার / ONU / ক্যাবল খরচ",
+        "মেরামত খরচ",
+        "অন্যান্য খরচ"
+    )
+
     val FIXED_AMOUNTS = listOf(
         500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500
     )
@@ -113,16 +126,58 @@ data class AuditLogEntity(
     indices = [Index("reminderEpochDay"), Index("nextCollectionEpochDay")]
 )
 data class BillReminderEntity(
-    @PrimaryKey val customerId: String, // Unique per customer so duplicates cannot happen
+    @PrimaryKey val customerId: String,
     val customerName: String,
     val address: String,
     val previousAmountMinor: Long,
     val lastCollectionEpochDay: Long,
     val nextCollectionEpochDay: Long,
-    val reminderEpochDay: Long, // Always nextCollectionEpochDay - 1
+    val reminderEpochDay: Long,
     val scheduledTriggerMillis: Long,
     val isActive: Boolean = true,
     val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "expenses",
+    indices = [
+        Index("expenseDateEpochDay"),
+        Index("yearMonth"),
+        Index("year"),
+        Index("category")
+    ]
+)
+data class ExpenseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val category: String,
+    val description: String,
+    val amountMinor: Long, // Exact poisha (BDT * 100)
+    val expenseDateEpochDay: Long,
+    val yearMonth: String,
+    val year: Int,
+    val createdAtMillis: Long = System.currentTimeMillis(), // Date + time millis
+    val note: String = ""
+)
+
+@Entity(
+    tableName = "expense_audit_logs",
+    indices = [Index("expenseId"), Index("changedAtMillis")]
+)
+data class ExpenseAuditLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val expenseId: Long,
+    val actionType: String, // "EDIT" or "DELETE"
+    val oldCategory: String,
+    val oldDescription: String,
+    val oldAmountMinor: Long,
+    val oldDateEpochDay: Long,
+    val oldNote: String,
+    val newCategory: String? = null,
+    val newDescription: String? = null,
+    val newAmountMinor: Long? = null,
+    val newDateEpochDay: Long? = null,
+    val newNote: String? = null,
+    val changedAtMillis: Long = System.currentTimeMillis()
 )
 
 data class DailyTotalItem(
@@ -134,6 +189,19 @@ data class DailyTotalItem(
     val handedOverCount: Int,
     val pendingCount: Int,
     val uniqueCustomerCount: Int
+)
+
+data class DailyExpenseTotalItem(
+    val epochDay: Long,
+    val totalMinor: Long,
+    val count: Int,
+    val expenses: List<ExpenseEntity>
+)
+
+data class CategoryTotalItem(
+    val category: String,
+    val totalMinor: Long,
+    val count: Int
 )
 
 data class MonthlyDayRow(
@@ -182,6 +250,11 @@ data class DashboardState(
     val todayTotalMinor: Long,
     val todayBillCount: Int,
     val todayCustomerCount: Int,
+    val todayExpenseMinor: Long,
+    val monthExpenseMinor: Long,
+    val totalIncomeAllMinor: Long,
+    val totalExpenseAllMinor: Long,
+    val netBalanceAllMinor: Long,
     val todayHandedOverMinor: Long,
     val todayPendingMinor: Long,
     val totalHandedOverAllMinor: Long,
@@ -191,5 +264,6 @@ data class DashboardState(
     val monthBillCount: Int,
     val currentMonthReport: MonthlyReport,
     val upcomingReminders: List<BillReminderEntity>,
-    val recentBills: List<BillRecordEntity>
+    val recentBills: List<BillRecordEntity>,
+    val recentExpenses: List<ExpenseEntity>
 )

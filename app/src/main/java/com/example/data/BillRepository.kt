@@ -16,10 +16,14 @@ class BillRepository(
     private val billDao = database.billDao()
     private val auditDao = database.auditLogDao()
     private val reminderDao = database.billReminderDao()
+    private val expenseDao = database.expenseDao()
+    private val expenseAuditDao = database.expenseAuditLogDao()
 
     val allBillsFlow: Flow<List<BillRecordEntity>> = billDao.observeAllBills()
     val allAuditLogsFlow: Flow<List<AuditLogEntity>> = auditDao.observeAllLogs()
     val activeRemindersFlow: Flow<List<BillReminderEntity>> = reminderDao.observeActiveReminders()
+    val allExpensesFlow: Flow<List<ExpenseEntity>> = expenseDao.observeAllExpenses()
+    val expenseAuditLogsFlow: Flow<List<ExpenseAuditLogEntity>> = expenseAuditDao.observeAllLogs()
     val prefsFlow: Flow<BillPrefs> = prefs.prefsFlow
 
     suspend fun findLatestCustomer(customerId: String): BillRecordEntity? {
@@ -175,10 +179,94 @@ class BillRepository(
         )
     }
 
-    /**
-     * Recomputes the single unique next-month reminder for [customerId] based on their latest bill.
-     * Cancels the old reminder automatically if no bills remain or replaces it with the new date.
-     */
+    // ---- Expense CRUD + Audit History ----
+
+    suspend fun addExpense(
+        category: String,
+        description: String,
+        amountMinor: Long,
+        expenseDateEpochDay: Long,
+        expenseTimeMillis: Long,
+        note: String
+    ): Result<Long> = runCatching {
+        require(category.isNotBlank()) { "Category is required." }
+        require(amountMinor > 0L) { "Amount must be greater than zero." }
+        expenseDao.insertExpense(
+            ExpenseEntity(
+                category = category.trim(),
+                description = description.trim(),
+                amountMinor = amountMinor,
+                expenseDateEpochDay = expenseDateEpochDay,
+                yearMonth = DateUtils.epochDayToYearMonth(expenseDateEpochDay),
+                year = DateUtils.epochDayToYear(expenseDateEpochDay),
+                createdAtMillis = expenseTimeMillis,
+                note = note.trim()
+            )
+        )
+    }
+
+    suspend fun updateExpenseWithAudit(
+        existing: ExpenseEntity,
+        category: String,
+        description: String,
+        amountMinor: Long,
+        expenseDateEpochDay: Long,
+        expenseTimeMillis: Long,
+        note: String
+    ): Result<Unit> = runCatching {
+        require(category.isNotBlank()) { "Category is required." }
+        require(amountMinor > 0L) { "Amount must be greater than zero." }
+        database.withTransaction {
+            expenseDao.updateExpense(
+                existing.copy(
+                    category = category.trim(),
+                    description = description.trim(),
+                    amountMinor = amountMinor,
+                    expenseDateEpochDay = expenseDateEpochDay,
+                    yearMonth = DateUtils.epochDayToYearMonth(expenseDateEpochDay),
+                    year = DateUtils.epochDayToYear(expenseDateEpochDay),
+                    createdAtMillis = expenseTimeMillis,
+                    note = note.trim()
+                )
+            )
+            expenseAuditDao.insertLog(
+                ExpenseAuditLogEntity(
+                    expenseId = existing.id,
+                    actionType = "EDIT",
+                    oldCategory = existing.category,
+                    oldDescription = existing.description,
+                    oldAmountMinor = existing.amountMinor,
+                    oldDateEpochDay = existing.expenseDateEpochDay,
+                    oldNote = existing.note,
+                    newCategory = category.trim(),
+                    newDescription = description.trim(),
+                    newAmountMinor = amountMinor,
+                    newDateEpochDay = expenseDateEpochDay,
+                    newNote = note.trim(),
+                    changedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun deleteExpenseWithAudit(expense: ExpenseEntity): Result<Unit> = runCatching {
+        database.withTransaction {
+            expenseAuditDao.insertLog(
+                ExpenseAuditLogEntity(
+                    expenseId = expense.id,
+                    actionType = "DELETE",
+                    oldCategory = expense.category,
+                    oldDescription = expense.description,
+                    oldAmountMinor = expense.amountMinor,
+                    oldDateEpochDay = expense.expenseDateEpochDay,
+                    oldNote = expense.note,
+                    changedAtMillis = System.currentTimeMillis()
+                )
+            )
+            expenseDao.deleteExpense(expense)
+        }
+    }
+
     suspend fun refreshReminderForCustomer(customerId: String) {
         val normalized = BillConstants.normalizeCustomerId(customerId)
         val latest = billDao.findLatestByCustomerId(normalized)
@@ -226,22 +314,40 @@ class BillRepository(
         val bills = billDao.getAllBillsOnce()
         val logs = auditDao.getAllLogsOnce()
         val reminders = reminderDao.getAllRemindersOnce()
+        val expenses = expenseDao.getAllExpensesOnce()
+        val expLogs = expenseAuditDao.getAllLogsOnce()
         val now = System.currentTimeMillis()
         backupManager.writeToUri(
             uri,
-            BillBackupPayload(exportedAtMillis = now, bills = bills, auditLogs = logs, reminders = reminders)
+            BillBackupPayload(
+                exportedAtMillis = now,
+                bills = bills,
+                auditLogs = logs,
+                reminders = reminders,
+                expenses = expenses,
+                expenseAuditLogs = expLogs
+            )
         ).getOrThrow()
         prefs.setLastBackupMillis(now)
-        bills.size
+        bills.size + expenses.size
     }
 
     suspend fun createShareableBackup(): Result<File> = runCatching {
         val bills = billDao.getAllBillsOnce()
         val logs = auditDao.getAllLogsOnce()
         val reminders = reminderDao.getAllRemindersOnce()
+        val expenses = expenseDao.getAllExpensesOnce()
+        val expLogs = expenseAuditDao.getAllLogsOnce()
         val now = System.currentTimeMillis()
         val file = backupManager.createShareableFile(
-            BillBackupPayload(exportedAtMillis = now, bills = bills, auditLogs = logs, reminders = reminders)
+            BillBackupPayload(
+                exportedAtMillis = now,
+                bills = bills,
+                auditLogs = logs,
+                reminders = reminders,
+                expenses = expenses,
+                expenseAuditLogs = expLogs
+            )
         ).getOrThrow()
         prefs.setLastBackupMillis(now)
         file
@@ -254,6 +360,8 @@ class BillRepository(
             billDao.deleteAll()
             auditDao.deleteAll()
             reminderDao.deleteAll()
+            expenseDao.deleteAll()
+            expenseAuditDao.deleteAll()
             if (payload.bills.isNotEmpty()) {
                 val sanitized = payload.bills.map {
                     val normId = BillConstants.normalizeCustomerId(it.customerId)
@@ -270,12 +378,23 @@ class BillRepository(
             if (payload.auditLogs.isNotEmpty()) {
                 auditDao.insertAll(payload.auditLogs.map { it.copy(id = 0) })
             }
+            if (payload.expenses.isNotEmpty()) {
+                expenseDao.insertAll(payload.expenses.map {
+                    it.copy(
+                        id = 0,
+                        yearMonth = DateUtils.epochDayToYearMonth(it.expenseDateEpochDay),
+                        year = DateUtils.epochDayToYear(it.expenseDateEpochDay)
+                    )
+                })
+            }
+            if (payload.expenseAuditLogs.isNotEmpty()) {
+                expenseAuditDao.insertAll(payload.expenseAuditLogs.map { it.copy(id = 0) })
+            }
         }
-        // Rebuild and re-schedule fresh reminders from restored bills (prevents duplicates!)
         ReminderScheduler.cancelAllReminders(context)
         distinctCustomers.forEach { cid -> refreshReminderForCustomer(cid) }
 
         prefs.setLastBackupMillis(System.currentTimeMillis())
-        payload.bills.size
+        payload.bills.size + payload.expenses.size
     }
 }

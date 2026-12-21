@@ -19,12 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -54,7 +56,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.BillRecordEntity
 import com.example.data.DashboardState
 import com.example.data.DateUtils
+import com.example.data.ExpenseEntity
 import com.example.ui.components.BillRecordCard
+import com.example.ui.components.ExpenseRecordCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.Navy800
 import com.example.ui.theme.Navy900
@@ -62,6 +66,7 @@ import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.StatusInfo
+import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPartial
 
@@ -74,9 +79,12 @@ fun DashboardScreen(
     onOpenMonthlyReport: () -> Unit,
     onOpenAllBills: () -> Unit,
     onOpenCustomers: () -> Unit,
+    onOpenExpenses: () -> Unit,
     onCustomerClick: (String) -> Unit,
     onEditBill: (BillRecordEntity) -> Unit,
     onDeleteBill: (BillRecordEntity) -> Unit,
+    onEditExpense: (ExpenseEntity) -> Unit,
+    onDeleteExpense: (ExpenseEntity) -> Unit,
     onDayClick: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -252,6 +260,105 @@ fun DashboardScreen(
                             .clickable { onOpenMonthlyReport() }
                     )
                 }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.MoneyOff,
+                        accent = StatusOverdue,
+                        label = s.dashTodayExpense,
+                        value = DateUtils.formatMoney(state.todayExpenseMinor, s.language),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenExpenses() }
+                    )
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.MoneyOff,
+                        accent = StatusOverdue,
+                        label = s.dashMonthExpense,
+                        value = DateUtils.formatMoney(state.monthExpenseMinor, s.language),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenExpenses() }
+                    )
+                }
+                // Total Income, Total Expense & Net Balance (Income - Expense) Summary Card
+                Surface(
+                    color = Navy900,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dash_net_balance_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountBalanceWallet,
+                                contentDescription = s.dashNetBalance,
+                                tint = SkyAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = s.menuIncomeExpenseSummary,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                                    .padding(8.dp)
+                            ) {
+                                Text(s.dashTotalIncome, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(DateUtils.formatMoney(state.totalIncomeAllMinor, s.language), color = Color(0xFF34D399), fontFamily = PlusJakartaFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                                    .padding(8.dp)
+                            ) {
+                                Text(s.dashTotalExpense, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(DateUtils.formatMoney(state.totalExpenseAllMinor, s.language), color = Color(0xFFFCA5A5), fontFamily = PlusJakartaFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SkyAccent.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.dashNetBalance,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = DateUtils.formatMoney(state.netBalanceAllMinor, s.language, true),
+                                color = SkyAccent,
+                                fontFamily = PlusJakartaFontFamily,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -375,6 +482,33 @@ fun DashboardScreen(
                     onEdit = { onEditBill(bill) },
                     onDelete = { onDeleteBill(bill) },
                     onCustomerClick = { onCustomerClick(bill.customerId) }
+                )
+            }
+        }
+
+        // Recent Expenses Section
+        if (state.recentExpenses.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.dashRecentExpensesTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(onClick = onOpenExpenses) {
+                        Text(s.viewAll, fontWeight = FontWeight.Bold, color = StatusOverdue)
+                    }
+                }
+            }
+            items(state.recentExpenses, key = { "recent_exp_${it.id}" }) { exp ->
+                ExpenseRecordCard(
+                    expense = exp,
+                    onEdit = { onEditExpense(exp) },
+                    onDelete = { onDeleteExpense(exp) }
                 )
             }
         }

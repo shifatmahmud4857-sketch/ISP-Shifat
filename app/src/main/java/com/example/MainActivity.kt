@@ -24,18 +24,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,6 +95,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppLanguage
 import com.example.data.BillRecordEntity
 import com.example.data.DateUtils
+import com.example.data.ExpenseEntity
 import com.example.notifications.ReminderWorker
 import com.example.security.BiometricHelper
 import com.example.ui.components.ConfirmDeleteDialog
@@ -99,16 +105,22 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.BillsListScreen
 import com.example.ui.screens.CustomerHistoryScreen
+import com.example.ui.screens.DailyExpenseScreen
 import com.example.ui.screens.DailyReportScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DayBillsDialog
 import com.example.ui.screens.EditBillDialog
+import com.example.ui.screens.EditExpenseDialog
+import com.example.ui.screens.ExpensesScreen
+import com.example.ui.screens.IncomeExpenseSummaryScreen
+import com.example.ui.screens.MonthlyExpenseScreen
 import com.example.ui.screens.MonthlyReportScreen
 import com.example.ui.screens.NewBillScreen
 import com.example.ui.screens.OfficeHandoverScreen
 import com.example.ui.screens.PdfReportsScreen
 import com.example.ui.screens.PinLockScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.YearlyExpenseScreen
 import com.example.ui.screens.YearlyHistoryScreen
 import com.example.ui.theme.IspBillingTheme
 import com.example.ui.theme.Navy900
@@ -127,6 +139,11 @@ enum class AppDestination(val icon: ImageVector) {
     CUSTOMER_HISTORY(Icons.Rounded.People),
     YEARLY_HISTORY(Icons.Rounded.History),
     OFFICE_HANDOVER(Icons.Rounded.FactCheck),
+    EXPENSES(Icons.Rounded.MoneyOff),
+    DAILY_EXPENSE(Icons.Rounded.Today),
+    MONTHLY_EXPENSE(Icons.Rounded.DateRange),
+    YEARLY_EXPENSE(Icons.Rounded.TrendingDown),
+    INCOME_EXPENSE_SUMMARY(Icons.Rounded.AccountBalanceWallet),
     PDF_REPORTS(Icons.Rounded.PictureAsPdf),
     SETTINGS(Icons.Rounded.Settings)
 }
@@ -140,6 +157,11 @@ private fun AppDestination.label(s: AppStrings): String = when (this) {
     AppDestination.CUSTOMER_HISTORY -> s.menuCustomerHistory
     AppDestination.YEARLY_HISTORY -> s.menuYearlyHistory
     AppDestination.OFFICE_HANDOVER -> s.menuOfficeHandover
+    AppDestination.EXPENSES -> s.menuExpenses
+    AppDestination.DAILY_EXPENSE -> s.menuDailyExpense
+    AppDestination.MONTHLY_EXPENSE -> s.menuMonthlyExpense
+    AppDestination.YEARLY_EXPENSE -> s.menuYearlyExpense
+    AppDestination.INCOME_EXPENSE_SUMMARY -> s.menuIncomeExpenseSummary
     AppDestination.PDF_REPORTS -> s.menuPdfReports
     AppDestination.SETTINGS -> s.menuSettings
 }
@@ -161,6 +183,19 @@ private sealed class PendingExportAction {
     data class DailyPdf(val epochDay: Long) : PendingExportAction()
     data class MonthlySummaryPdf(val yearMonth: String) : PendingExportAction()
     data class MonthlyDetailPdf(val yearMonth: String) : PendingExportAction()
+    data class YearlyPdf(val year: Int) : PendingExportAction()
+    data class ExpensesPdf(
+        val title: String,
+        val periodLabel: String,
+        val expenses: List<ExpenseEntity>,
+        val filePrefix: String
+    ) : PendingExportAction()
+    data class SummaryPdf(
+        val periodLabel: String,
+        val bills: List<BillRecordEntity>,
+        val expenses: List<ExpenseEntity>,
+        val filePrefix: String
+    ) : PendingExportAction()
     data class MonthlyCsv(val yearMonth: String) : PendingExportAction()
     data object BackupJson : PendingExportAction()
 }
@@ -174,9 +209,12 @@ fun BillCollectApp(
     val context = LocalContext.current
     val prefs by vm.appPrefs.collectAsStateWithLifecycle()
     val allBills by vm.allBills.collectAsStateWithLifecycle()
+    val allExpenses by vm.allExpenses.collectAsStateWithLifecycle()
     val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
+    val expenseAuditLogs by vm.expenseAuditLogs.collectAsStateWithLifecycle()
     val dashboardState by vm.dashboardState.collectAsStateWithLifecycle()
     val dailyTotals by vm.dailyTotals.collectAsStateWithLifecycle()
+    val dailyExpenseTotals by vm.dailyExpenseTotals.collectAsStateWithLifecycle()
     val monthlyReport by vm.monthlyReport.collectAsStateWithLifecycle()
     val handoverSummary by vm.handoverSummary.collectAsStateWithLifecycle()
     val customerHistories by vm.customerHistories.collectAsStateWithLifecycle()
@@ -269,6 +307,8 @@ fun BillCollectApp(
         var viewingDayEpoch by remember { mutableStateOf<Long?>(null) }
         var editingBill by remember { mutableStateOf<BillRecordEntity?>(null) }
         var deletingBill by remember { mutableStateOf<BillRecordEntity?>(null) }
+        var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
+        var deletingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
         var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
         var pendingExport by remember { mutableStateOf<PendingExportAction?>(null) }
 
@@ -285,6 +325,28 @@ fun BillCollectApp(
                         vm.exportMonthlyPdf(action.yearMonth, true, uri, s.exportSuccess, s.exportError)
                     is PendingExportAction.MonthlyDetailPdf ->
                         vm.exportMonthlyPdf(action.yearMonth, false, uri, s.exportSuccess, s.exportError)
+                    is PendingExportAction.YearlyPdf ->
+                        vm.exportYearlyPdf(action.year, uri, s.exportSuccess, s.exportError)
+                    is PendingExportAction.ExpensesPdf ->
+                        vm.exportExpensesPdf(
+                            title = action.title,
+                            periodLabel = action.periodLabel,
+                            expenses = action.expenses,
+                            fileNamePrefix = action.filePrefix,
+                            targetUri = uri,
+                            successMsg = s.exportSuccess,
+                            errorMsg = s.exportError
+                        )
+                    is PendingExportAction.SummaryPdf ->
+                        vm.exportSummaryPdf(
+                            periodLabel = action.periodLabel,
+                            bills = action.bills,
+                            expenses = action.expenses,
+                            fileNamePrefix = action.filePrefix,
+                            targetUri = uri,
+                            successMsg = s.exportSuccess,
+                            errorMsg = s.exportError
+                        )
                     else -> Unit
                 }
             }
@@ -474,8 +536,8 @@ fun BillCollectApp(
                             val quickTabs = listOf(
                                 Triple(AppDestination.DASHBOARD, s.navDashboard, Icons.Rounded.Dashboard),
                                 Triple(AppDestination.NEW_BILL, s.navNewBill, Icons.Rounded.AddCircle),
-                                Triple(AppDestination.OFFICE_HANDOVER, s.navHandover, Icons.Rounded.FactCheck),
-                                Triple(AppDestination.ALL_BILLS, s.navAllBills, Icons.Rounded.ReceiptLong)
+                                Triple(AppDestination.EXPENSES, s.navExpenses, Icons.Rounded.MoneyOff),
+                                Triple(AppDestination.OFFICE_HANDOVER, s.navHandover, Icons.Rounded.FactCheck)
                             )
                             quickTabs.forEach { (dest, label, icon) ->
                                 val selected = currentDest == dest
@@ -518,9 +580,12 @@ fun BillCollectApp(
                             onOpenMonthlyReport = { currentDest = AppDestination.MONTHLY_REPORT },
                             onOpenAllBills = { currentDest = AppDestination.ALL_BILLS },
                             onOpenCustomers = { currentDest = AppDestination.CUSTOMER_HISTORY },
+                            onOpenExpenses = { currentDest = AppDestination.EXPENSES },
                             onCustomerClick = navigateToCustomer,
                             onEditBill = { editingBill = it },
                             onDeleteBill = { deletingBill = it },
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it },
                             onDayClick = { viewingDayEpoch = it }
                         )
 
@@ -563,8 +628,11 @@ fun BillCollectApp(
 
                         AppDestination.MONTHLY_REPORT -> MonthlyReportScreen(
                             report = monthlyReport,
+                            monthExpenses = allExpenses.filter { it.yearMonth == monthlyReport.yearMonth },
                             onShiftMonth = vm::shiftMonth,
                             onDayClick = { viewingDayEpoch = it },
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it },
                             onExportMonthlyPdf = { ym ->
                                 pendingExport = PendingExportAction.MonthlySummaryPdf(ym)
                                 pdfCreateLauncher.launch("bill_monthly_summary_$ym.pdf")
@@ -581,6 +649,7 @@ fun BillCollectApp(
 
                         AppDestination.YEARLY_HISTORY -> YearlyHistoryScreen(
                             allBills = allBills,
+                            allExpenses = allExpenses,
                             selectedYear = selectedYear,
                             onYearChanged = vm::setSelectedYear,
                             onEditBill = { editingBill = it },
@@ -590,8 +659,11 @@ fun BillCollectApp(
 
                         AppDestination.OFFICE_HANDOVER -> OfficeHandoverScreen(
                             summary = handoverSummary,
+                            dayExpenses = allExpenses.filter { it.expenseDateEpochDay == handoverSummary.epochDay },
                             onDateChanged = vm::setHandoverDate,
                             onToggleHandover = vm::toggleHandover,
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it },
                             onExportDailyPdf = { day ->
                                 pendingExport = PendingExportAction.DailyPdf(day)
                                 pdfCreateLauncher.launch("bill_daily_${DateUtils.formatDateIso(day)}.pdf")
@@ -599,9 +671,96 @@ fun BillCollectApp(
                             onCustomerClick = navigateToCustomer
                         )
 
-                        AppDestination.PDF_REPORTS -> PdfReportsScreen(
+                        AppDestination.EXPENSES -> ExpensesScreen(
+                            allExpenses = allExpenses,
+                            onSaveExpense = { cat, desc, amtMinor, epochDay, timeMillis, note, onDone ->
+                                vm.saveExpense(
+                                    category = cat,
+                                    description = desc,
+                                    amountMinor = amtMinor,
+                                    expenseDateEpochDay = epochDay,
+                                    expenseTimeMillis = timeMillis,
+                                    note = note,
+                                    successMsg = s.expenseSavedMsg,
+                                    onDone = onDone
+                                )
+                            },
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it }
+                        )
+
+                        AppDestination.DAILY_EXPENSE -> DailyExpenseScreen(
+                            dailyExpenses = dailyExpenseTotals,
+                            allExpenses = allExpenses,
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it },
+                            onExportDailyExpensePdf = { day, list ->
+                                val iso = DateUtils.formatDateIso(day)
+                                pendingExport = PendingExportAction.ExpensesPdf(
+                                    title = "Bill Collect - Daily Expense Report",
+                                    periodLabel = DateUtils.formatDate(day, AppLanguage.EN),
+                                    expenses = list,
+                                    filePrefix = "expense_daily_$iso"
+                                )
+                                pdfCreateLauncher.launch("expense_daily_$iso.pdf")
+                            }
+                        )
+
+                        AppDestination.MONTHLY_EXPENSE -> MonthlyExpenseScreen(
+                            allExpenses = allExpenses,
                             selectedYearMonth = selectedYearMonth,
                             onShiftMonth = vm::shiftMonth,
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it },
+                            onExportMonthlyExpensePdf = { ym, list ->
+                                pendingExport = PendingExportAction.ExpensesPdf(
+                                    title = "Bill Collect - Monthly Expense Report",
+                                    periodLabel = DateUtils.formatMonthLabel(ym, AppLanguage.EN),
+                                    expenses = list,
+                                    filePrefix = "expense_monthly_$ym"
+                                )
+                                pdfCreateLauncher.launch("expense_monthly_$ym.pdf")
+                            }
+                        )
+
+                        AppDestination.YEARLY_EXPENSE -> YearlyExpenseScreen(
+                            allExpenses = allExpenses,
+                            selectedYear = selectedYear,
+                            onYearChanged = vm::setSelectedYear,
+                            onEditExpense = { editingExpense = it },
+                            onDeleteExpense = { deletingExpense = it },
+                            onExportYearlyExpensePdf = { year, list ->
+                                pendingExport = PendingExportAction.ExpensesPdf(
+                                    title = "Bill Collect - Yearly Expense Report",
+                                    periodLabel = year.toString(),
+                                    expenses = list,
+                                    filePrefix = "expense_yearly_$year"
+                                )
+                                pdfCreateLauncher.launch("expense_yearly_$year.pdf")
+                            }
+                        )
+
+                        AppDestination.INCOME_EXPENSE_SUMMARY -> IncomeExpenseSummaryScreen(
+                            allBills = allBills,
+                            allExpenses = allExpenses,
+                            onSaveSummaryPdf = { label, bills, exps ->
+                                val prefix = "income_expense_summary_${DateUtils.formatDateIso(DateUtils.todayEpochDay())}"
+                                pendingExport = PendingExportAction.SummaryPdf(label, bills, exps, prefix)
+                                pdfCreateLauncher.launch("$prefix.pdf")
+                            },
+                            onShareSummaryPdf = { label, bills, exps ->
+                                val prefix = "income_expense_summary_${DateUtils.formatDateIso(DateUtils.todayEpochDay())}"
+                                vm.exportSummaryPdf(label, bills, exps, prefix, null, s.exportSuccess, s.exportError) { file ->
+                                    vm.shareFile(file, "application/pdf", s.sharePdfBtn)
+                                }
+                            }
+                        )
+
+                        AppDestination.PDF_REPORTS -> PdfReportsScreen(
+                            selectedYearMonth = selectedYearMonth,
+                            selectedYear = selectedYear,
+                            onShiftMonth = vm::shiftMonth,
+                            onYearChanged = vm::setSelectedYear,
                             onSaveDailyPdf = { day ->
                                 pendingExport = PendingExportAction.DailyPdf(day)
                                 pdfCreateLauncher.launch("bill_daily_${DateUtils.formatDateIso(day)}.pdf")
@@ -629,6 +788,128 @@ fun BillCollectApp(
                                     vm.shareFile(file, "application/pdf", s.sharePdfBtn)
                                 }
                             },
+                            onSaveYearlyPdf = { year ->
+                                pendingExport = PendingExportAction.YearlyPdf(year)
+                                pdfCreateLauncher.launch("bill_yearly_$year.pdf")
+                            },
+                            onShareYearlyPdf = { year ->
+                                vm.exportYearlyPdf(year, null, s.exportSuccess, s.exportError) { file ->
+                                    vm.shareFile(file, "application/pdf", s.sharePdfBtn)
+                                }
+                            },
+                            onSaveDailyExpensePdf = { day ->
+                                val iso = DateUtils.formatDateIso(day)
+                                val list = allExpenses.filter { it.expenseDateEpochDay == day }
+                                pendingExport = PendingExportAction.ExpensesPdf(
+                                    title = "Bill Collect - Daily Expense Report",
+                                    periodLabel = DateUtils.formatDate(day, AppLanguage.EN),
+                                    expenses = list,
+                                    filePrefix = "expense_daily_$iso"
+                                )
+                                pdfCreateLauncher.launch("expense_daily_$iso.pdf")
+                            },
+                            onShareDailyExpensePdf = { day ->
+                                val iso = DateUtils.formatDateIso(day)
+                                val list = allExpenses.filter { it.expenseDateEpochDay == day }
+                                vm.exportExpensesPdf(
+                                    title = "Bill Collect - Daily Expense Report",
+                                    periodLabel = DateUtils.formatDate(day, AppLanguage.EN),
+                                    expenses = list,
+                                    fileNamePrefix = "expense_daily_$iso",
+                                    targetUri = null,
+                                    successMsg = s.exportSuccess,
+                                    errorMsg = s.exportError
+                                ) { file -> vm.shareFile(file, "application/pdf", s.sharePdfBtn) }
+                            },
+                            onSaveMonthlyExpensePdf = { ym ->
+                                val list = allExpenses.filter { it.yearMonth == ym }
+                                pendingExport = PendingExportAction.ExpensesPdf(
+                                    title = "Bill Collect - Monthly Expense Report",
+                                    periodLabel = DateUtils.formatMonthLabel(ym, AppLanguage.EN),
+                                    expenses = list,
+                                    filePrefix = "expense_monthly_$ym"
+                                )
+                                pdfCreateLauncher.launch("expense_monthly_$ym.pdf")
+                            },
+                            onShareMonthlyExpensePdf = { ym ->
+                                val list = allExpenses.filter { it.yearMonth == ym }
+                                vm.exportExpensesPdf(
+                                    title = "Bill Collect - Monthly Expense Report",
+                                    periodLabel = DateUtils.formatMonthLabel(ym, AppLanguage.EN),
+                                    expenses = list,
+                                    fileNamePrefix = "expense_monthly_$ym",
+                                    targetUri = null,
+                                    successMsg = s.exportSuccess,
+                                    errorMsg = s.exportError
+                                ) { file -> vm.shareFile(file, "application/pdf", s.sharePdfBtn) }
+                            },
+                            onSaveYearlyExpensePdf = { year ->
+                                val list = allExpenses.filter { it.year == year }
+                                pendingExport = PendingExportAction.ExpensesPdf(
+                                    title = "Bill Collect - Yearly Expense Report",
+                                    periodLabel = year.toString(),
+                                    expenses = list,
+                                    filePrefix = "expense_yearly_$year"
+                                )
+                                pdfCreateLauncher.launch("expense_yearly_$year.pdf")
+                            },
+                            onShareYearlyExpensePdf = { year ->
+                                val list = allExpenses.filter { it.year == year }
+                                vm.exportExpensesPdf(
+                                    title = "Bill Collect - Yearly Expense Report",
+                                    periodLabel = year.toString(),
+                                    expenses = list,
+                                    fileNamePrefix = "expense_yearly_$year",
+                                    targetUri = null,
+                                    successMsg = s.exportSuccess,
+                                    errorMsg = s.exportError
+                                ) { file -> vm.shareFile(file, "application/pdf", s.sharePdfBtn) }
+                            },
+                            onSaveMonthlySummaryBalancePdf = { ym ->
+                                val bills = allBills.filter { it.yearMonth == ym }
+                                val exps = allExpenses.filter { it.yearMonth == ym }
+                                val prefix = "income_expense_monthly_$ym"
+                                pendingExport = PendingExportAction.SummaryPdf(
+                                    DateUtils.formatMonthLabel(ym, AppLanguage.EN),
+                                    bills,
+                                    exps,
+                                    prefix
+                                )
+                                pdfCreateLauncher.launch("$prefix.pdf")
+                            },
+                            onShareMonthlySummaryBalancePdf = { ym ->
+                                val bills = allBills.filter { it.yearMonth == ym }
+                                val exps = allExpenses.filter { it.yearMonth == ym }
+                                vm.exportSummaryPdf(
+                                    DateUtils.formatMonthLabel(ym, AppLanguage.EN),
+                                    bills,
+                                    exps,
+                                    "income_expense_monthly_$ym",
+                                    null,
+                                    s.exportSuccess,
+                                    s.exportError
+                                ) { file -> vm.shareFile(file, "application/pdf", s.sharePdfBtn) }
+                            },
+                            onSaveYearlySummaryBalancePdf = { year ->
+                                val bills = allBills.filter { it.year == year }
+                                val exps = allExpenses.filter { it.year == year }
+                                val prefix = "income_expense_yearly_$year"
+                                pendingExport = PendingExportAction.SummaryPdf(year.toString(), bills, exps, prefix)
+                                pdfCreateLauncher.launch("$prefix.pdf")
+                            },
+                            onShareYearlySummaryBalancePdf = { year ->
+                                val bills = allBills.filter { it.year == year }
+                                val exps = allExpenses.filter { it.year == year }
+                                vm.exportSummaryPdf(
+                                    year.toString(),
+                                    bills,
+                                    exps,
+                                    "income_expense_yearly_$year",
+                                    null,
+                                    s.exportSuccess,
+                                    s.exportError
+                                ) { file -> vm.shareFile(file, "application/pdf", s.sharePdfBtn) }
+                            },
                             onSaveMonthlyCsv = { ym ->
                                 pendingExport = PendingExportAction.MonthlyCsv(ym)
                                 csvCreateLauncher.launch("bill_monthly_$ym.csv")
@@ -650,6 +931,7 @@ fun BillCollectApp(
                         AppDestination.SETTINGS -> SettingsScreen(
                             prefs = prefs,
                             auditLogs = auditLogs,
+                            expenseAuditLogs = expenseAuditLogs,
                             biometricAvailable = biometricAvailable,
                             hasNotificationPermission = hasNotificationPermission,
                             onRequestNotificationPermission = {
@@ -740,6 +1022,39 @@ fun BillCollectApp(
                     vm.deleteBill(bill, s.billDeletedMsg)
                 },
                 onDismiss = { deletingBill = null }
+            )
+        }
+
+        editingExpense?.let { existing ->
+            EditExpenseDialog(
+                existingExpense = existing,
+                onSaveEdit = { cat, desc, amtMinor, epochDay, timeMillis, note ->
+                    vm.updateExpense(
+                        existing = existing,
+                        category = cat,
+                        description = desc,
+                        amountMinor = amtMinor,
+                        expenseDateEpochDay = epochDay,
+                        expenseTimeMillis = timeMillis,
+                        note = note,
+                        successMsg = s.expenseUpdatedMsg,
+                        onDone = { editingExpense = null }
+                    )
+                },
+                onDismiss = { editingExpense = null }
+            )
+        }
+
+        deletingExpense?.let { expense ->
+            ConfirmDeleteDialog(
+                title = s.deleteConfirmTitle,
+                message = s.deleteExpenseConfirmMsg,
+                confirmLabel = s.confirmDelete,
+                onConfirm = {
+                    deletingExpense = null
+                    vm.deleteExpense(expense, s.expenseDeletedMsg)
+                },
+                onDismiss = { deletingExpense = null }
             )
         }
 

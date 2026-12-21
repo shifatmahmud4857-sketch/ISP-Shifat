@@ -13,10 +13,14 @@ import com.example.data.BillPreferences
 import com.example.data.BillRecordEntity
 import com.example.data.BillReminderEntity
 import com.example.data.BillRepository
+import com.example.data.CategoryTotalItem
 import com.example.data.CustomerHistorySummary
+import com.example.data.DailyExpenseTotalItem
 import com.example.data.DailyTotalItem
 import com.example.data.DashboardState
 import com.example.data.DateUtils
+import com.example.data.ExpenseAuditLogEntity
+import com.example.data.ExpenseEntity
 import com.example.data.MonthlyReport
 import com.example.data.OfficeHandoverSummary
 import com.example.data.PinSecurityUtils
@@ -54,7 +58,19 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = emptyList()
     )
 
+    val allExpenses: StateFlow<List<ExpenseEntity>> = repository.allExpensesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
     val auditLogs: StateFlow<List<AuditLogEntity>> = repository.allAuditLogsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
+    val expenseAuditLogs: StateFlow<List<ExpenseAuditLogEntity>> = repository.expenseAuditLogsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
@@ -81,13 +97,22 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedYear = MutableStateFlow(DateUtils.currentYear())
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
 
-    val dashboardState: StateFlow<DashboardState> = combine(allBills, activeReminders) { bills, reminders ->
+    val dashboardState: StateFlow<DashboardState> = combine(
+        allBills,
+        activeReminders,
+        allExpenses
+    ) { bills, reminders, expenses ->
         val today = DateUtils.todayEpochDay()
         val currentYm = DateUtils.currentYearMonth()
         val todayBills = bills.filter { it.collectionDateEpochDay == today }
         val monthBills = bills.filter { it.yearMonth == currentYm }
+        val todayExpenses = expenses.filter { it.expenseDateEpochDay == today }
+        val monthExpenses = expenses.filter { it.yearMonth == currentYm }
+
         val todayTotal = todayBills.sumOf { it.amountMinor }
         val todayHanded = todayBills.filter { it.isHandedOver }.sumOf { it.amountMinor }
+        val totalIncomeAll = bills.sumOf { it.amountMinor }
+        val totalExpenseAll = expenses.sumOf { it.amountMinor }
         val totalHandedAll = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
         val totalPendingAll = bills.filter { !it.isHandedOver }.sumOf { it.amountMinor }
         val totalCustomers = bills.map { it.customerId.uppercase() }.distinct().size
@@ -102,6 +127,11 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             todayTotalMinor = todayTotal,
             todayBillCount = todayBills.size,
             todayCustomerCount = todayBills.map { it.customerId.uppercase() }.distinct().size,
+            todayExpenseMinor = todayExpenses.sumOf { it.amountMinor },
+            monthExpenseMinor = monthExpenses.sumOf { it.amountMinor },
+            totalIncomeAllMinor = totalIncomeAll,
+            totalExpenseAllMinor = totalExpenseAll,
+            netBalanceAllMinor = totalIncomeAll - totalExpenseAll,
             todayHandedOverMinor = todayHanded,
             todayPendingMinor = todayTotal - todayHanded,
             totalHandedOverAllMinor = totalHandedAll,
@@ -111,7 +141,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             monthBillCount = monthBills.size,
             currentMonthReport = DateUtils.buildMonthlyReport(currentYm, bills),
             upcomingReminders = upcoming,
-            recentBills = bills.take(5)
+            recentBills = bills.take(5),
+            recentExpenses = expenses.take(5)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -122,6 +153,11 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             todayTotalMinor = 0L,
             todayBillCount = 0,
             todayCustomerCount = 0,
+            todayExpenseMinor = 0L,
+            monthExpenseMinor = 0L,
+            totalIncomeAllMinor = 0L,
+            totalExpenseAllMinor = 0L,
+            netBalanceAllMinor = 0L,
             todayHandedOverMinor = 0L,
             todayPendingMinor = 0L,
             totalHandedOverAllMinor = 0L,
@@ -131,7 +167,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             monthBillCount = 0,
             currentMonthReport = DateUtils.buildMonthlyReport(DateUtils.currentYearMonth(), emptyList()),
             upcomingReminders = emptyList(),
-            recentBills = emptyList()
+            recentBills = emptyList(),
+            recentExpenses = emptyList()
         )
     )
 
@@ -152,6 +189,24 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
                     handedOverCount = handedBills.size,
                     pendingCount = dayBills.size - handedBills.size,
                     uniqueCustomerCount = dayBills.map { it.customerId.uppercase() }.distinct().size
+                )
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val dailyExpenseTotals: StateFlow<List<DailyExpenseTotalItem>> = allExpenses.map { expenses ->
+        expenses.groupBy { it.expenseDateEpochDay }
+            .entries
+            .sortedByDescending { it.key }
+            .map { (epochDay, list) ->
+                DailyExpenseTotalItem(
+                    epochDay = epochDay,
+                    totalMinor = list.sumOf { it.amountMinor },
+                    count = list.size,
+                    expenses = list
                 )
             }
     }.stateIn(
@@ -208,9 +263,6 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Checks whether the app should lock on launch, background return, or custom auto-lock timeout.
-     */
     fun evaluateAutoLock(isAppLaunch: Boolean = false) {
         viewModelScope.launch {
             val current = prefs.getOnce()
@@ -218,8 +270,7 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 val elapsed = now - current.lastActiveMillis
                 val timedOut = current.lastActiveMillis == 0L || elapsed >= current.autoLockTimeoutMillis
-                val shouldLock = isAppLaunch || current.isManuallyLocked || timedOut
-                if (shouldLock) {
+                if (isAppLaunch || current.isManuallyLocked || timedOut) {
                     _isLocked.value = true
                 } else {
                     _isLocked.value = false
@@ -252,9 +303,7 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     fun unlockWithPin(pin: String): Boolean {
         val current = appPrefs.value
         val ok = PinSecurityUtils.verifyPin(pin, current.pinSalt, current.pinHash)
-        if (ok) {
-            unlockAfterAuth()
-        }
+        if (ok) unlockAfterAuth()
         return ok
     }
 
@@ -271,18 +320,11 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPin(pin: String, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            prefs.setPin(pin)
-            _isLocked.value = false
-            onDone()
-        }
+        viewModelScope.launch { prefs.setPin(pin); _isLocked.value = false; onDone() }
     }
 
     fun setPinEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefs.setPinEnabled(enabled)
-            if (!enabled) _isLocked.value = false
-        }
+        viewModelScope.launch { prefs.setPinEnabled(enabled); if (!enabled) _isLocked.value = false }
     }
 
     fun setAutoLockMinutes(minutes: Int) {
@@ -298,49 +340,29 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removePin() {
-        viewModelScope.launch {
-            prefs.removePin()
-            _isLocked.value = false
-        }
+        viewModelScope.launch { prefs.removePin(); _isLocked.value = false }
     }
 
     fun setRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefs.setRemindersEnabled(enabled)
-            if (enabled) {
-                repository.rescheduleAllReminders()
-            } else {
-                ReminderScheduler.cancelAllReminders(context)
-            }
+            if (enabled) repository.rescheduleAllReminders()
+            else ReminderScheduler.cancelAllReminders(context)
         }
     }
 
     fun setReminderTime(hour24: Int, minute: Int) {
-        viewModelScope.launch {
-            prefs.setReminderTime(hour24, minute)
-            repository.rescheduleAllReminders()
-        }
+        viewModelScope.launch { prefs.setReminderTime(hour24, minute); repository.rescheduleAllReminders() }
     }
 
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch { prefs.setLanguage(language) }
     }
 
-    fun setSelectedMonth(yearMonth: String) {
-        _selectedYearMonth.value = yearMonth
-    }
-
-    fun shiftMonth(delta: Int) {
-        _selectedYearMonth.value = DateUtils.shiftYearMonth(_selectedYearMonth.value, delta)
-    }
-
-    fun setHandoverDate(epochDay: Long) {
-        _selectedHandoverDate.value = epochDay
-    }
-
-    fun setSelectedYear(year: Int) {
-        _selectedYear.value = year
-    }
+    fun setSelectedMonth(yearMonth: String) { _selectedYearMonth.value = yearMonth }
+    fun shiftMonth(delta: Int) { _selectedYearMonth.value = DateUtils.shiftYearMonth(_selectedYearMonth.value, delta) }
+    fun setHandoverDate(epochDay: Long) { _selectedHandoverDate.value = epochDay }
+    fun setSelectedYear(year: Int) { _selectedYear.value = year }
 
     suspend fun findLatestCustomer(rawCustomerId: String): BillRecordEntity? =
         repository.findLatestCustomer(rawCustomerId)
@@ -363,15 +385,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             repository.addBill(
-                rawCustomerId = rawCustomerId,
-                customerName = customerName,
-                address = address,
-                previousAmountMinor = previousAmountMinor,
-                amountMinor = amountMinor,
-                previousPaymentPaid = previousPaymentPaid,
-                collectionDateEpochDay = epochDay,
-                collectionTimeMillis = collectionTimeMillis,
-                isDuplicate = isDuplicate
+                rawCustomerId, customerName, address, previousAmountMinor,
+                amountMinor, previousPaymentPaid, epochDay, collectionTimeMillis, isDuplicate
             ).onSuccess {
                 recordActivityIfUnlocked()
                 _messages.tryEmit(successMsg)
@@ -396,16 +411,8 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             repository.updateBillWithAudit(
-                existing = existing,
-                rawCustomerId = rawCustomerId,
-                customerName = customerName,
-                address = address,
-                previousAmountMinor = previousAmountMinor,
-                amountMinor = amountMinor,
-                previousPaymentPaid = previousPaymentPaid,
-                collectionDateEpochDay = epochDay,
-                collectionTimeMillis = collectionTimeMillis,
-                isHandedOver = isHandedOver
+                existing, rawCustomerId, customerName, address, previousAmountMinor,
+                amountMinor, previousPaymentPaid, epochDay, collectionTimeMillis, isHandedOver
             ).onSuccess {
                 recordActivityIfUnlocked()
                 _messages.tryEmit(successMsg)
@@ -417,10 +424,7 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteBill(bill: BillRecordEntity, deletedMsg: String) {
         viewModelScope.launch {
             repository.deleteBillWithAudit(bill)
-                .onSuccess {
-                    recordActivityIfUnlocked()
-                    _messages.tryEmit(deletedMsg)
-                }
+                .onSuccess { recordActivityIfUnlocked(); _messages.tryEmit(deletedMsg) }
                 .onFailure { err -> _messages.tryEmit(err.message ?: "Delete failed") }
         }
     }
@@ -433,6 +437,53 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- Expense Operations ----
+
+    fun saveExpense(
+        category: String,
+        description: String,
+        amountMinor: Long,
+        expenseDateEpochDay: Long,
+        expenseTimeMillis: Long,
+        note: String,
+        successMsg: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.addExpense(category, description, amountMinor, expenseDateEpochDay, expenseTimeMillis, note)
+                .onSuccess { recordActivityIfUnlocked(); _messages.tryEmit(successMsg); onDone() }
+                .onFailure { err -> _messages.tryEmit(err.message ?: "Save failed") }
+        }
+    }
+
+    fun updateExpense(
+        existing: ExpenseEntity,
+        category: String,
+        description: String,
+        amountMinor: Long,
+        expenseDateEpochDay: Long,
+        expenseTimeMillis: Long,
+        note: String,
+        successMsg: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.updateExpenseWithAudit(existing, category, description, amountMinor, expenseDateEpochDay, expenseTimeMillis, note)
+                .onSuccess { recordActivityIfUnlocked(); _messages.tryEmit(successMsg); onDone() }
+                .onFailure { err -> _messages.tryEmit(err.message ?: "Update failed") }
+        }
+    }
+
+    fun deleteExpense(expense: ExpenseEntity, deletedMsg: String) {
+        viewModelScope.launch {
+            repository.deleteExpenseWithAudit(expense)
+                .onSuccess { recordActivityIfUnlocked(); _messages.tryEmit(deletedMsg) }
+                .onFailure { err -> _messages.tryEmit(err.message ?: "Delete failed") }
+        }
+    }
+
+    // ---- PDF / CSV Exports ----
+
     fun exportDailyPdf(
         epochDay: Long,
         targetUri: Uri?,
@@ -442,11 +493,13 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             val dayBills = allBills.value.filter { it.collectionDateEpochDay == epochDay }
+            val dayExpenses = allExpenses.value.filter { it.expenseDateEpochDay == epochDay }
             ReportExporter.exportBillsPdf(
                 context = context,
                 title = "Bill Collect - Daily Report",
                 periodLabel = DateUtils.formatDate(epochDay, AppLanguage.EN),
                 bills = dayBills,
+                expenses = dayExpenses,
                 fileNamePrefix = "bill_daily_${DateUtils.formatDateIso(epochDay)}",
                 targetUri = targetUri
             ).onSuccess { file ->
@@ -465,13 +518,15 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         onShareFile: ((File) -> Unit)? = null
     ) {
         viewModelScope.launch {
+            val monthExpenses = allExpenses.value.filter { it.yearMonth == yearMonth }
             val result = if (includeSummaryOnly) {
                 val report = DateUtils.buildMonthlyReport(yearMonth, allBills.value)
                 ReportExporter.exportMonthlySummaryPdf(
                     context = context,
                     report = report,
                     fileNamePrefix = "bill_monthly_summary_$yearMonth",
-                    targetUri = targetUri
+                    targetUri = targetUri,
+                    monthExpenseMinor = monthExpenses.sumOf { it.amountMinor }
                 )
             } else {
                 val monthBills = allBills.value.filter { it.yearMonth == yearMonth }
@@ -480,11 +535,97 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
                     title = "Bill Collect - Monthly Report",
                     periodLabel = DateUtils.formatMonthLabel(yearMonth, AppLanguage.EN),
                     bills = monthBills,
+                    expenses = monthExpenses,
                     fileNamePrefix = "bill_monthly_detail_$yearMonth",
                     targetUri = targetUri
                 )
             }
             result.onSuccess { file ->
+                _messages.tryEmit(successMsg)
+                if (file != null && onShareFile != null) onShareFile(file)
+            }.onFailure { _messages.tryEmit(errorMsg) }
+        }
+    }
+
+    fun exportYearlyPdf(
+        year: Int,
+        targetUri: Uri?,
+        successMsg: String,
+        errorMsg: String,
+        onShareFile: ((File) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val yearBills = allBills.value.filter { it.year == year }
+            val yearExpenses = allExpenses.value.filter { it.year == year }
+            ReportExporter.exportBillsPdf(
+                context = context,
+                title = "Bill Collect - Yearly Report",
+                periodLabel = year.toString(),
+                bills = yearBills,
+                expenses = yearExpenses,
+                fileNamePrefix = "bill_yearly_$year",
+                targetUri = targetUri
+            ).onSuccess { file ->
+                _messages.tryEmit(successMsg)
+                if (file != null && onShareFile != null) onShareFile(file)
+            }.onFailure { _messages.tryEmit(errorMsg) }
+        }
+    }
+
+    fun exportExpensesPdf(
+        title: String,
+        periodLabel: String,
+        expenses: List<ExpenseEntity>,
+        fileNamePrefix: String,
+        targetUri: Uri?,
+        successMsg: String,
+        errorMsg: String,
+        onShareFile: ((File) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            ReportExporter.exportExpensesPdf(
+                context = context,
+                title = title,
+                periodLabel = periodLabel,
+                expenses = expenses,
+                fileNamePrefix = fileNamePrefix,
+                targetUri = targetUri
+            ).onSuccess { file ->
+                _messages.tryEmit(successMsg)
+                if (file != null && onShareFile != null) onShareFile(file)
+            }.onFailure { _messages.tryEmit(errorMsg) }
+        }
+    }
+
+    fun exportSummaryPdf(
+        periodLabel: String,
+        bills: List<BillRecordEntity>,
+        expenses: List<ExpenseEntity>,
+        fileNamePrefix: String,
+        targetUri: Uri?,
+        successMsg: String,
+        errorMsg: String,
+        onShareFile: ((File) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val cats = expenses.groupBy { it.category }.map { (cat, list) ->
+                CategoryTotalItem(cat, list.sumOf { it.amountMinor }, list.size)
+            }.sortedByDescending { it.totalMinor }
+            val totalIncome = bills.sumOf { it.amountMinor }
+            val totalExpense = expenses.sumOf { it.amountMinor }
+            val handed = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
+            val pending = totalIncome - handed
+            ReportExporter.exportIncomeExpenseSummaryPdf(
+                context = context,
+                periodLabel = periodLabel,
+                totalIncomeMinor = totalIncome,
+                totalExpenseMinor = totalExpense,
+                handedOverMinor = handed,
+                pendingHandoverMinor = pending,
+                categoryTotals = cats,
+                fileNamePrefix = fileNamePrefix,
+                targetUri = targetUri
+            ).onSuccess { file ->
                 _messages.tryEmit(successMsg)
                 if (file != null && onShareFile != null) onShareFile(file)
             }.onFailure { _messages.tryEmit(errorMsg) }

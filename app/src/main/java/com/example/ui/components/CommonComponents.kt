@@ -500,3 +500,86 @@ fun TimeSelectorField(
         }
     }
 }
+
+@Composable
+fun ExpenseRecordCard(
+    expense: com.example.data.ExpenseEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalAppStrings.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("expense_card_${expense.id}"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, StatusOverdue.copy(alpha = 0.25f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Surface(color = StatusOverdue.copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        text = expense.category,
+                        color = StatusOverdue,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                if (expense.description.isNotBlank()) {
+                    Text(
+                        text = expense.description,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (expense.note.isNotBlank()) {
+                    Text(
+                        text = expense.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "${DateUtils.formatDate(expense.expenseDateEpochDay, s.language)} • ${DateUtils.formatTimeOnly(expense.createdAtMillis, s.language)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "-${DateUtils.formatMoney(expense.amountMinor, s.language)}",
+                    fontFamily = PlusJakartaFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp,
+                    color = StatusOverdue,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Rounded.Edit, contentDescription = s.edit, tint = RoyalBlue, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Rounded.Delete, contentDescription = s.delete, tint = StatusOverdue, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+

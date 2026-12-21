@@ -36,25 +36,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.DateUtils
+import com.example.data.ExpenseEntity
 import com.example.data.MonthlyReport
+import com.example.ui.components.ExpenseRecordCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyAccent
+import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPartial
 
 @Composable
 fun MonthlyReportScreen(
     report: MonthlyReport,
+    monthExpenses: List<ExpenseEntity>,
     onShiftMonth: (Int) -> Unit,
     onDayClick: (Long) -> Unit,
+    onEditExpense: (ExpenseEntity) -> Unit,
+    onDeleteExpense: (ExpenseEntity) -> Unit,
     onExportMonthlyPdf: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = LocalAppStrings.current
     val today = DateUtils.todayEpochDay()
+    val monthExpenseTotal = monthExpenses.sumOf { it.amountMinor }
+    val monthNetBalance = report.totalMinor - monthExpenseTotal
 
     LazyColumn(
         modifier = modifier
@@ -235,6 +243,24 @@ fun MonthlyReportScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${s.dashMonthExpense}: ${DateUtils.formatMoney(monthExpenseTotal, s.language)}",
+                            color = Color(0xFFFCA5A5),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${s.dashNetBalance}: ${DateUtils.formatMoney(monthNetBalance, s.language, true)}",
+                            color = SkyAccent,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                     OutlinedButton(
                         onClick = { onExportMonthlyPdf(report.yearMonth) },
                         border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.7f)),
@@ -249,6 +275,38 @@ fun MonthlyReportScreen(
                         Text(s.monthlySummaryPdfBtn, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+
+        if (monthExpenses.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.monthlyExpenseTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Navy900
+                    )
+                    Text(
+                        text = "-${DateUtils.formatMoney(monthExpenseTotal, s.language, true)}",
+                        fontFamily = PlusJakartaFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusOverdue
+                    )
+                }
+            }
+            items(monthExpenses, key = { "month_exp_${it.id}" }) { exp ->
+                ExpenseRecordCard(
+                    expense = exp,
+                    onEdit = { onEditExpense(exp) },
+                    onDelete = { onDeleteExpense(exp) }
+                )
             }
         }
     }

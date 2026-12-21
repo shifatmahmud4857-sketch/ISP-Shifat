@@ -61,6 +61,7 @@ import com.example.data.AuditLogEntity
 import com.example.data.BillConstants
 import com.example.data.BillPrefs
 import com.example.data.DateUtils
+import com.example.data.ExpenseAuditLogEntity
 import com.example.ui.components.TimeSelectorField
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.Navy900
@@ -73,6 +74,7 @@ import com.example.ui.theme.StatusPartial
 fun SettingsScreen(
     prefs: BillPrefs,
     auditLogs: List<AuditLogEntity>,
+    expenseAuditLogs: List<ExpenseAuditLogEntity>,
     biometricAvailable: Boolean,
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
@@ -507,6 +509,95 @@ fun SettingsScreen(
                             if (!isDelete && log.newCustomerId != null) {
                                 Text(
                                     text = "${s.auditNewLabel}: ${log.newCustomerId} • ${log.newCustomerName.orEmpty()} • ${DateUtils.formatMoney(log.newAmountMinor ?: 0L, s.language, true)} • ${s.prevPaidShort}: ${if (log.newPreviousPaymentPaid == true) s.yesLabel else s.noLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusPaid,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Expense Edit & Delete Audit History Viewer
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.History, contentDescription = null, tint = StatusOverdue)
+                        Text(s.expenseAuditTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(color = StatusOverdue.copy(alpha = 0.12f), shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = DateUtils.formatNumber(expenseAuditLogs.size, s.language),
+                            color = StatusOverdue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                if (expenseAuditLogs.isEmpty()) {
+                    Text(
+                        text = s.auditEmpty,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    expenseAuditLogs.take(50).forEachIndexed { idx, log ->
+                        if (idx > 0) HorizontalDivider()
+                        val isDelete = log.actionType == "DELETE"
+                        val badgeColor = if (isDelete) StatusOverdue else StatusPartial
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(color = badgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = if (isDelete) s.auditDeleteLabel else s.auditEditLabel,
+                                        color = badgeColor,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = DateUtils.formatTimestamp(log.changedAtMillis, s.language),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "${s.auditOldLabel}: ${log.oldCategory} • ${log.oldDescription.ifBlank { "-" }} • ${DateUtils.formatMoney(log.oldAmountMinor, s.language, true)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (!isDelete && log.newCategory != null) {
+                                Text(
+                                    text = "${s.auditNewLabel}: ${log.newCategory} • ${log.newDescription.orEmpty().ifBlank { "-" }} • ${DateUtils.formatMoney(log.newAmountMinor ?: 0L, s.language, true)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = StatusPaid,
                                     fontWeight = FontWeight.SemiBold

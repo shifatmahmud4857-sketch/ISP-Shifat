@@ -44,27 +44,35 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BillRecordEntity
 import com.example.data.DateUtils
+import com.example.data.ExpenseEntity
 import com.example.data.OfficeHandoverSummary
 import com.example.ui.components.DateSelectorField
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.ExpenseRecordCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyAccent
+import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 import com.example.ui.theme.StatusPartial
 
 @Composable
 fun OfficeHandoverScreen(
     summary: OfficeHandoverSummary,
+    dayExpenses: List<ExpenseEntity>,
     onDateChanged: (Long) -> Unit,
     onToggleHandover: (BillRecordEntity, Boolean) -> Unit,
+    onEditExpense: (ExpenseEntity) -> Unit,
+    onDeleteExpense: (ExpenseEntity) -> Unit,
     onExportDailyPdf: (Long) -> Unit,
     onCustomerClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = LocalAppStrings.current
+    val dayExpenseTotal = dayExpenses.sumOf { it.amountMinor }
+    val dayNetBalance = summary.totalMinor - dayExpenseTotal
 
     LazyColumn(
         modifier = modifier
@@ -184,6 +192,26 @@ fun OfficeHandoverScreen(
                             amount = DateUtils.formatMoney(summary.pendingMinor, s.language),
                             count = "${DateUtils.formatNumber(summary.pendingBills, s.language)} ${s.billsUnit}",
                             accent = Color(0xFFFBBF24),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ClosingMetric(
+                            label = s.dashTodayExpense,
+                            amount = DateUtils.formatMoney(dayExpenseTotal, s.language),
+                            count = "${DateUtils.formatNumber(dayExpenses.size, s.language)} ${s.expensesUnit}",
+                            accent = Color(0xFFFCA5A5),
+                            modifier = Modifier.weight(1f)
+                        )
+                        ClosingMetric(
+                            label = s.dashNetBalance,
+                            amount = DateUtils.formatMoney(dayNetBalance, s.language, true),
+                            count = s.summaryFormulaHint,
+                            accent = SkyAccent,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -345,6 +373,38 @@ fun OfficeHandoverScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (dayExpenses.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.dailyExpensesTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Navy900
+                    )
+                    Text(
+                        text = "-${DateUtils.formatMoney(dayExpenseTotal, s.language, true)}",
+                        fontFamily = PlusJakartaFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusOverdue
+                    )
+                }
+            }
+            items(dayExpenses, key = { "handover_exp_${it.id}" }) { exp ->
+                ExpenseRecordCard(
+                    expense = exp,
+                    onEdit = { onEditExpense(exp) },
+                    onDelete = { onDeleteExpense(exp) }
+                )
             }
         }
     }

@@ -27,31 +27,59 @@ object ReportExporter {
         periodLabel: String,
         bills: List<BillRecordEntity>,
         fileNamePrefix: String,
-        targetUri: Uri? = null
+        targetUri: Uri? = null,
+        expenses: List<ExpenseEntity> = emptyList()
     ): Result<File?> = withContext(Dispatchers.IO) {
         runCatching {
             val totalMinor = bills.sumOf { it.amountMinor }
+            val totalExpenseMinor = expenses.sumOf { it.amountMinor }
+            val netMinor = totalMinor - totalExpenseMinor
             val handedMinor = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
             val pendingMinor = totalMinor - handedMinor
-            val uniqueCustomers = bills.map { it.customerId.uppercase() }.distinct().size
 
-            val summaryItems = listOf(
-                "Customers / Bills" to "$uniqueCustomers / ${bills.size}",
-                "Total Collection" to DateUtils.formatMoneyPdf(totalMinor),
-                "Office Handed Over" to DateUtils.formatMoneyPdf(handedMinor),
-                "Remaining Pending" to DateUtils.formatMoneyPdf(pendingMinor)
-            )
-            val headers = listOf("ID", "Customer Name", "Address", "Date", "Prev Paid", "Amount", "Handover")
-            val weights = listOf(0.9f, 1.7f, 1.6f, 1.0f, 0.8f, 1.0f, 1.0f)
-            val rows = bills.sortedWith(compareBy({ it.collectionDateEpochDay }, { it.customerId })).map { bill ->
+            val summaryItems = if (expenses.isNotEmpty()) {
                 listOf(
-                    bill.customerId + if (bill.isDuplicate) "*" else "",
-                    bill.customerName,
-                    bill.address,
-                    DateUtils.formatDateIso(bill.collectionDateEpochDay),
-                    if (bill.previousPaymentPaid) "Yes" else "No",
-                    DateUtils.formatMoneyPdf(bill.amountMinor),
-                    if (bill.isHandedOver) "Handed" else "Pending"
+                    "Collection" to DateUtils.formatMoneyPdf(totalMinor),
+                    "Expense" to DateUtils.formatMoneyPdf(totalExpenseMinor),
+                    "Net Balance" to DateUtils.formatMoneyPdf(netMinor),
+                    "Handed / Pending" to "${DateUtils.formatMoneyPdf(handedMinor)} / ${DateUtils.formatMoneyPdf(pendingMinor)}"
+                )
+            } else {
+                val uniqueCustomers = bills.map { it.customerId.uppercase() }.distinct().size
+                listOf(
+                    "Customers / Bills" to "$uniqueCustomers / ${bills.size}",
+                    "Total Collection" to DateUtils.formatMoneyPdf(totalMinor),
+                    "Office Handed Over" to DateUtils.formatMoneyPdf(handedMinor),
+                    "Remaining Pending" to DateUtils.formatMoneyPdf(pendingMinor)
+                )
+            }
+            val headers = listOf("ID", "Customer / Desc", "Address / Cat", "Date", "Paid", "Amount", "Status")
+            val weights = listOf(0.9f, 1.7f, 1.6f, 1.0f, 0.7f, 1.0f, 1.0f)
+            val rows = mutableListOf<List<String>>()
+            bills.sortedWith(compareBy({ it.collectionDateEpochDay }, { it.customerId })).forEach { bill ->
+                rows.add(
+                    listOf(
+                        bill.customerId + if (bill.isDuplicate) "*" else "",
+                        bill.customerName,
+                        bill.address,
+                        DateUtils.formatDateIso(bill.collectionDateEpochDay),
+                        if (bill.previousPaymentPaid) "Yes" else "No",
+                        DateUtils.formatMoneyPdf(bill.amountMinor),
+                        if (bill.isHandedOver) "Handed" else "Pending"
+                    )
+                )
+            }
+            expenses.sortedWith(compareBy({ it.expenseDateEpochDay }, { it.id })).forEach { exp ->
+                rows.add(
+                    listOf(
+                        "EXP",
+                        exp.description.ifBlank { exp.category },
+                        exp.category,
+                        DateUtils.formatDateIso(exp.expenseDateEpochDay),
+                        "-",
+                        "-${DateUtils.formatMoneyPdf(exp.amountMinor)}",
+                        "Expense"
+                    )
                 )
             }
             writePdfDocument(
@@ -68,19 +96,112 @@ object ReportExporter {
         }
     }
 
-    suspend fun exportMonthlySummaryPdf(
+    suspend fun exportExpensesPdf(
         context: Context,
-        report: MonthlyReport,
+        title: String,
+        periodLabel: String,
+        expenses: List<ExpenseEntity>,
         fileNamePrefix: String,
         targetUri: Uri? = null
     ): Result<File?> = withContext(Dispatchers.IO) {
         runCatching {
-            val monthLabel = DateUtils.formatMonthLabel(report.yearMonth, AppLanguage.EN)
+            val totalMinor = expenses.sumOf { it.amountMinor }
+            val byCategory = expenses.groupBy { it.category }
+            val topCat = byCategory.maxByOrNull { (_, list) -> list.sumOf { it.amountMinor } }?.key ?: "-"
+
             val summaryItems = listOf(
-                "Customers / Bills" to "${report.uniqueCustomers} / ${report.totalBills}",
-                "Total Collection" to DateUtils.formatMoneyPdf(report.totalMinor),
-                "Office Handed Over" to DateUtils.formatMoneyPdf(report.handedOverMinor),
-                "Remaining Pending" to DateUtils.formatMoneyPdf(report.pendingMinor)
+                "Total Entries" to expenses.size.toString(),
+                "Categories Used" to byCategory.size.toString(),
+                "Total Expense" to DateUtils.formatMoneyPdf(totalMinor),
+                "Top Category" to topCat
+            )
+            val headers = listOf("#", "Category", "Description", "Date", "Time", "Amount")
+            val weights = listOf(0.5f, 1.5f, 1.8f, 1.0f, 0.9f, 1.1f)
+            val rows = expenses.sortedWith(compareBy({ it.expenseDateEpochDay }, { it.createdAtMillis }))
+                .mapIndexed { idx, exp ->
+                    listOf(
+                        (idx + 1).toString(),
+                        exp.category,
+                        exp.description.ifBlank { exp.note.ifBlank { "-" } },
+                        DateUtils.formatDateIso(exp.expenseDateEpochDay),
+                        DateUtils.formatTimeOnly(exp.createdAtMillis, AppLanguage.EN),
+                        DateUtils.formatMoneyPdf(exp.amountMinor)
+                    )
+                }
+            writePdfDocument(
+                context = context,
+                title = title,
+                subtitle = periodLabel,
+                summaryItems = summaryItems,
+                headers = headers,
+                weights = weights,
+                rows = rows,
+                fileNamePrefix = fileNamePrefix,
+                targetUri = targetUri
+            )
+        }
+    }
+
+    suspend fun exportIncomeExpenseSummaryPdf(
+        context: Context,
+        periodLabel: String,
+        totalIncomeMinor: Long,
+        totalExpenseMinor: Long,
+        handedOverMinor: Long,
+        pendingHandoverMinor: Long,
+        categoryTotals: List<CategoryTotalItem>,
+        fileNamePrefix: String,
+        targetUri: Uri? = null
+    ): Result<File?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val netMinor = totalIncomeMinor - totalExpenseMinor
+            val summaryItems = listOf(
+                "Total Collection" to DateUtils.formatMoneyPdf(totalIncomeMinor),
+                "Total Expense" to DateUtils.formatMoneyPdf(totalExpenseMinor),
+                "Net Balance" to DateUtils.formatMoneyPdf(netMinor),
+                "Handed / Pending" to "${DateUtils.formatMoneyPdf(handedOverMinor)} / ${DateUtils.formatMoneyPdf(pendingHandoverMinor)}"
+            )
+            val headers = listOf("#", "Item / Category", "Entries", "Amount")
+            val weights = listOf(0.6f, 3.0f, 1.0f, 1.6f)
+            val rows = mutableListOf(
+                listOf("A", "Total Bill Collection (Income)", "-", DateUtils.formatMoneyPdf(totalIncomeMinor)),
+                listOf("B", "Total Expenses", categoryTotals.sumOf { it.count }.toString(), DateUtils.formatMoneyPdf(totalExpenseMinor)),
+                listOf("=", "Remaining Net Balance (A - B)", "-", DateUtils.formatMoneyPdf(netMinor)),
+                listOf("*", "Office Handover Completed (Info)", "-", DateUtils.formatMoneyPdf(handedOverMinor)),
+                listOf("*", "Office Handover Pending (Info)", "-", DateUtils.formatMoneyPdf(pendingHandoverMinor))
+            )
+            categoryTotals.forEachIndexed { idx, cat ->
+                rows.add(listOf((idx + 1).toString(), "Expense: ${cat.category}", cat.count.toString(), DateUtils.formatMoneyPdf(cat.totalMinor)))
+            }
+            writePdfDocument(
+                context = context,
+                title = "Bill Collect - Income & Expense Summary",
+                subtitle = periodLabel,
+                summaryItems = summaryItems,
+                headers = headers,
+                weights = weights,
+                rows = rows,
+                fileNamePrefix = fileNamePrefix,
+                targetUri = targetUri
+            )
+        }
+    }
+
+    suspend fun exportMonthlySummaryPdf(
+        context: Context,
+        report: MonthlyReport,
+        fileNamePrefix: String,
+        targetUri: Uri? = null,
+        monthExpenseMinor: Long = 0L
+    ): Result<File?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val monthLabel = DateUtils.formatMonthLabel(report.yearMonth, AppLanguage.EN)
+            val netMinor = report.totalMinor - monthExpenseMinor
+            val summaryItems = listOf(
+                "Collection" to DateUtils.formatMoneyPdf(report.totalMinor),
+                "Expense" to DateUtils.formatMoneyPdf(monthExpenseMinor),
+                "Net Balance" to DateUtils.formatMoneyPdf(netMinor),
+                "Handed / Pending" to "${DateUtils.formatMoneyPdf(report.handedOverMinor)} / ${DateUtils.formatMoneyPdf(report.pendingMinor)}"
             )
             val headers = listOf("#", "Date", "Customers", "Bills", "Collection")
             val weights = listOf(0.6f, 2.2f, 1.1f, 0.9f, 1.6f)

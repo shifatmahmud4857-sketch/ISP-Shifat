@@ -17,7 +17,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TableChart
@@ -46,18 +48,33 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyAccent
+import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
 
 @Composable
 fun PdfReportsScreen(
     selectedYearMonth: String,
+    selectedYear: Int,
     onShiftMonth: (Int) -> Unit,
+    onYearChanged: (Int) -> Unit,
     onSaveDailyPdf: (Long) -> Unit,
     onShareDailyPdf: (Long) -> Unit,
     onSaveMonthlySummaryPdf: (String) -> Unit,
     onShareMonthlySummaryPdf: (String) -> Unit,
     onSaveMonthlyDetailPdf: (String) -> Unit,
     onShareMonthlyDetailPdf: (String) -> Unit,
+    onSaveYearlyPdf: (Int) -> Unit,
+    onShareYearlyPdf: (Int) -> Unit,
+    onSaveDailyExpensePdf: (Long) -> Unit,
+    onShareDailyExpensePdf: (Long) -> Unit,
+    onSaveMonthlyExpensePdf: (String) -> Unit,
+    onShareMonthlyExpensePdf: (String) -> Unit,
+    onSaveYearlyExpensePdf: (Int) -> Unit,
+    onShareYearlyExpensePdf: (Int) -> Unit,
+    onSaveMonthlySummaryBalancePdf: (String) -> Unit,
+    onShareMonthlySummaryBalancePdf: (String) -> Unit,
+    onSaveYearlySummaryBalancePdf: (Int) -> Unit,
+    onShareYearlySummaryBalancePdf: (Int) -> Unit,
     onSaveMonthlyCsv: (String) -> Unit,
     onShareMonthlyCsv: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -287,6 +304,181 @@ fun PdfReportsScreen(
                         Spacer(Modifier.width(6.dp))
                         Text(s.shareExcelBtn, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
+                }
+            }
+        }
+
+        // Yearly Combined & Summary PDF Card
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(onClick = { onYearChanged(selectedYear - 1) }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = s.prevYear)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(s.selectYear, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = DateUtils.formatNumber(selectedYear, s.language),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Navy900
+                        )
+                    }
+                    IconButton(onClick = { onYearChanged(selectedYear + 1) }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = s.nextYear)
+                    }
+                }
+
+                Text(s.yearlyPdfBtn, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveYearlyPdf(selectedYear) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("save_yearly_pdf_btn")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.savePdfBtn, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { onShareYearlyPdf(selectedYear) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.sharePdfBtn, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // Expense PDFs Card (Daily, Monthly, Yearly)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.MoneyOff, contentDescription = null, tint = StatusOverdue)
+                    Text(s.expensePdfBtn, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Navy900)
+                }
+
+                Text("${s.dailyExpensesTitle} (${DateUtils.formatDate(selectedEpochDay, s.language)})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveDailyExpensePdf(selectedEpochDay) },
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.savePdfBtn, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { onShareDailyExpensePdf(selectedEpochDay) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.sharePdfBtn, fontWeight = FontWeight.SemiBold) }
+                }
+
+                Text("${s.monthlyExpenseTitle} (${DateUtils.formatMonthLabel(selectedYearMonth, s.language)})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveMonthlyExpensePdf(selectedYearMonth) },
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.savePdfBtn, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { onShareMonthlyExpensePdf(selectedYearMonth) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.sharePdfBtn, fontWeight = FontWeight.SemiBold) }
+                }
+
+                Text("${s.yearlyExpenseTitle} (${DateUtils.formatNumber(selectedYear, s.language)})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveYearlyExpensePdf(selectedYear) },
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusOverdue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.savePdfBtn, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { onShareYearlyExpensePdf(selectedYear) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.sharePdfBtn, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+
+        // Income & Expense Summary PDF Card
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = RoyalBlue)
+                    Text(s.summaryPdfBtn, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Navy900)
+                }
+
+                Text(DateUtils.formatMonthLabel(selectedYearMonth, s.language), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveMonthlySummaryBalancePdf(selectedYearMonth) },
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("save_monthly_balance_pdf_btn")
+                    ) { Text(s.savePdfBtn, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { onShareMonthlySummaryBalancePdf(selectedYearMonth) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.sharePdfBtn, fontWeight = FontWeight.SemiBold) }
+                }
+
+                Text(DateUtils.formatNumber(selectedYear, s.language), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveYearlySummaryBalancePdf(selectedYear) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.savePdfBtn, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { onShareYearlySummaryBalancePdf(selectedYear) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text(s.sharePdfBtn, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }

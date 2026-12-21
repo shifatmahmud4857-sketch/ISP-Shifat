@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.BillConstants
 import com.example.data.BillRecordEntity
 import com.example.data.DateUtils
+import com.example.data.ExpenseEntity
 import com.example.ui.components.BillRecordCard
 import com.example.ui.components.DateSelectorField
 import com.example.ui.components.EmptyStateView
@@ -62,6 +63,7 @@ import java.util.Locale
 @Composable
 fun YearlyHistoryScreen(
     allBills: List<BillRecordEntity>,
+    allExpenses: List<ExpenseEntity>,
     selectedYear: Int,
     onYearChanged: (Int) -> Unit,
     onEditBill: (BillRecordEntity) -> Unit,
@@ -80,7 +82,12 @@ fun YearlyHistoryScreen(
     val yearBills = remember(allBills, selectedYear) {
         allBills.filter { it.year == selectedYear }
     }
+    val yearExpenses = remember(allExpenses, selectedYear) {
+        allExpenses.filter { it.year == selectedYear }
+    }
     val yearTotalMinor = remember(yearBills) { yearBills.sumOf { it.amountMinor } }
+    val yearExpenseMinor = remember(yearExpenses) { yearExpenses.sumOf { it.amountMinor } }
+    val yearNetMinor = yearTotalMinor - yearExpenseMinor
 
     val monthlyTotals = remember(yearBills, selectedYear) {
         (1..12).map { m ->
@@ -119,45 +126,69 @@ fun YearlyHistoryScreen(
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = {
-                            onYearChanged(selectedYear - 1)
-                            selectedDateEpochDay = null
-                        },
-                        modifier = Modifier.testTag("yearly_prev_btn")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = s.prevYear, tint = Color.White)
+                        IconButton(
+                            onClick = {
+                                onYearChanged(selectedYear - 1)
+                                selectedDateEpochDay = null
+                            },
+                            modifier = Modifier.testTag("yearly_prev_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = s.prevYear, tint = Color.White)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = DateUtils.formatNumber(selectedYear, s.language),
+                                color = Color.White,
+                                fontFamily = PlusJakartaFontFamily,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "${DateUtils.formatMoney(yearTotalMinor, s.language, true)} • ${DateUtils.formatNumber(yearBills.size, s.language)} ${s.billsUnit}",
+                                color = Color(0xFF34D399),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                onYearChanged(selectedYear + 1)
+                                selectedDateEpochDay = null
+                            },
+                            modifier = Modifier.testTag("yearly_next_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = s.nextYear, tint = Color.White)
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            text = DateUtils.formatNumber(selectedYear, s.language),
-                            color = Color.White,
-                            fontFamily = PlusJakartaFontFamily,
-                            fontSize = 24.sp,
+                            text = "${s.dashTotalExpense}: ${DateUtils.formatMoney(yearExpenseMinor, s.language)}",
+                            color = Color(0xFFFCA5A5),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${s.dashNetBalance}: ${DateUtils.formatMoney(yearNetMinor, s.language, true)}",
+                            color = SkyAccent,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        Text(
-                            text = "${DateUtils.formatMoney(yearTotalMinor, s.language, true)} • ${DateUtils.formatNumber(yearBills.size, s.language)} ${s.billsUnit}",
-                            color = SkyAccent,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onYearChanged(selectedYear + 1)
-                            selectedDateEpochDay = null
-                        },
-                        modifier = Modifier.testTag("yearly_next_btn")
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = s.nextYear, tint = Color.White)
                     }
                 }
             }

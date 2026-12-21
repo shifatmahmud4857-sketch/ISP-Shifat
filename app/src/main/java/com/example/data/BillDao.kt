@@ -82,3 +82,45 @@ interface BillReminderDao {
     @Query("DELETE FROM bill_reminders")
     suspend fun deleteAll()
 }
+
+@Dao
+interface ExpenseDao {
+    @Query("SELECT * FROM expenses ORDER BY expenseDateEpochDay DESC, createdAtMillis DESC, id DESC")
+    fun observeAllExpenses(): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses ORDER BY expenseDateEpochDay ASC, id ASC")
+    suspend fun getAllExpensesOnce(): List<ExpenseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpense(expense: ExpenseEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(expenses: List<ExpenseEntity>)
+
+    @Update
+    suspend fun updateExpense(expense: ExpenseEntity)
+
+    @Delete
+    suspend fun deleteExpense(expense: ExpenseEntity)
+
+    @Query("DELETE FROM expenses")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ExpenseAuditLogDao {
+    @Query("SELECT * FROM expense_audit_logs ORDER BY changedAtMillis DESC, id DESC")
+    fun observeAllLogs(): Flow<List<ExpenseAuditLogEntity>>
+
+    @Query("SELECT * FROM expense_audit_logs ORDER BY changedAtMillis ASC, id ASC")
+    suspend fun getAllLogsOnce(): List<ExpenseAuditLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: ExpenseAuditLogEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(logs: List<ExpenseAuditLogEntity>)
+
+    @Query("DELETE FROM expense_audit_logs")
+    suspend fun deleteAll()
+}
