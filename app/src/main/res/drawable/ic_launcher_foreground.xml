@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/isp_icon_clean"
+        android:drawable="@drawable/bill_collect_icon"
         android:gravity="center" />
 </layer-list>

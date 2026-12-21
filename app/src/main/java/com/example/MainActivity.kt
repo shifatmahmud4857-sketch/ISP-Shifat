@@ -13,17 +13,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -39,7 +40,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -52,38 +52,32 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppLanguage
-import com.example.data.CustomerBillingSummary
-import com.example.data.CustomerEntity
+import com.example.data.BillRecordEntity
+import com.example.data.DateUtils
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DeveloperFooter
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
-import com.example.ui.screens.AddEditCustomerDialog
-import com.example.ui.screens.AddExpenseDialog
-import com.example.ui.screens.AdminLoginScreen
-import com.example.ui.screens.CustomerProfileScreen
-import com.example.ui.screens.CustomersScreen
-import com.example.ui.screens.DailyAccountsScreen
+import com.example.ui.screens.BackupRestoreDialog
+import com.example.ui.screens.BillFormDialog
+import com.example.ui.screens.BillsListScreen
+import com.example.ui.screens.DailyReportScreen
 import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.FirstRunSecurityDialog
-import com.example.ui.screens.RecordPaymentDialog
-import com.example.ui.screens.ReportsScreen
-import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.DayBillsDialog
+import com.example.ui.screens.MonthlyReportScreen
 import com.example.ui.theme.IspBillingTheme
 import com.example.ui.theme.RoyalBlue
-import com.example.viewmodel.CustomerFilter
-import com.example.viewmodel.IspViewModel
-import kotlinx.coroutines.launch
+import com.example.viewmodel.BillViewModel
 
-enum class MainTab(
+enum class BillTab(
     val route: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
     DASHBOARD("dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
-    CUSTOMERS("customers", Icons.Rounded.Group, Icons.Outlined.Group),
-    DAILY("daily", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
-    REPORTS("reports", Icons.Rounded.Assessment, Icons.Outlined.Assessment),
-    SETTINGS("settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+    DAILY("daily", Icons.Rounded.Today, Icons.Outlined.Today),
+    MONTHLY("monthly", Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth),
+    BILLS("bills", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong)
 }
 
 class MainActivity : ComponentActivity() {
@@ -91,68 +85,43 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            IspBillingApp()
+            BillCollectApp()
         }
     }
 }
 
 @Composable
-fun IspBillingApp(viewModel: IspViewModel = viewModel()) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
-    val authInitialized by viewModel.authInitialized.collectAsStateWithLifecycle()
-    val appStrings = remember(settings.language) { stringsFor(settings.language) }
+fun BillCollectApp(viewModel: BillViewModel = viewModel()) {
+    val prefs by viewModel.appPrefs.collectAsStateWithLifecycle()
+    val appStrings = remember(prefs.language) { stringsFor(prefs.language) }
 
     CompositionLocalProvider(LocalAppStrings provides appStrings) {
-        IspBillingTheme(darkTheme = settings.darkTheme) {
-            if (!authInitialized) {
-                Box(modifier = Modifier.fillMaxSize())
-            } else if (settings.adminLockEnabled && settings.hasAdminPassword && !isUnlocked) {
-                AdminLoginScreen(
-                    businessName = settings.businessName,
-                    language = settings.language,
-                    onLanguageChange = viewModel::setLanguage,
-                    onVerifyPassword = viewModel::verifyAndUnlock
-                )
-            } else if (!settings.onboardingSecurityShown && !settings.hasAdminPassword) {
-                FirstRunSecurityDialog(
-                    onSetPassword = { pwd ->
-                        viewModel.setAdminPassword(pwd) {
-                            viewModel.emitMessage(appStrings.passwordSaved)
-                        }
-                    },
-                    onSkip = viewModel::skipSecurityOnboarding
-                )
-            } else {
-                MainAppShell(viewModel = viewModel)
-            }
+        IspBillingTheme(darkTheme = false) {
+            BillCollectShell(viewModel = viewModel)
         }
     }
 }
 
 @Composable
-private fun MainAppShell(viewModel: IspViewModel) {
+private fun BillCollectShell(viewModel: BillViewModel) {
     val s = LocalAppStrings.current
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
-    val allSummaries by viewModel.billingSummaries.collectAsStateWithLifecycle()
-    val filteredCustomers by viewModel.filteredCustomers.collectAsStateWithLifecycle()
+    val prefs by viewModel.appPrefs.collectAsStateWithLifecycle()
+    val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
+    val dailyTotals by viewModel.dailyTotals.collectAsStateWithLifecycle()
+    val monthlyReport by viewModel.monthlyReport.collectAsStateWithLifecycle()
+    val allBills by viewModel.allBills.collectAsStateWithLifecycle()
+    val filteredBills by viewModel.filteredBills.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val customerFilter by viewModel.customerFilter.collectAsStateWithLifecycle()
-    val dailySummary by viewModel.dailySummary.collectAsStateWithLifecycle()
 
-    var currentTab by rememberSaveable { mutableStateOf(MainTab.DASHBOARD) }
-    var activeProfileCustomerId by rememberSaveable { mutableStateOf<Long?>(null) }
-
-    // Shared dialogs state
-    var showCustomerDialog by remember { mutableStateOf(false) }
-    var editingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
-    var suggestedCode by remember { mutableStateOf("ISP-1001") }
-    var paymentTarget by remember { mutableStateOf<CustomerBillingSummary?>(null) }
-    var showAddExpenseDialog by remember { mutableStateOf(false) }
+    var currentTab by rememberSaveable { mutableStateOf(BillTab.DASHBOARD) }
+    var showBillForm by remember { mutableStateOf(false) }
+    var editingBill by remember { mutableStateOf<BillRecordEntity?>(null) }
+    var formInitialEpochDay by remember { mutableStateOf(DateUtils.todayEpochDay()) }
+    var selectedDayEpoch by remember { mutableStateOf<Long?>(null) }
+    var billToDelete by remember { mutableStateOf<BillRecordEntity?>(null) }
+    var showBackupDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
@@ -160,26 +129,20 @@ private fun MainAppShell(viewModel: IspViewModel) {
         }
     }
 
-    // Back button closes Customer Profile or returns to Dashboard
-    BackHandler(enabled = activeProfileCustomerId != null) {
-        activeProfileCustomerId = null
-    }
-    BackHandler(enabled = activeProfileCustomerId == null && currentTab != MainTab.DASHBOARD) {
-        currentTab = MainTab.DASHBOARD
+    BackHandler(enabled = currentTab != BillTab.DASHBOARD) {
+        currentTab = BillTab.DASHBOARD
     }
 
-    fun openAddCustomerDialog() {
-        scope.launch {
-            suggestedCode = viewModel.getNextCustomerCode()
-            editingCustomer = null
-            showCustomerDialog = true
-        }
+    fun openNewBill(epochDay: Long = DateUtils.todayEpochDay()) {
+        editingBill = null
+        formInitialEpochDay = epochDay
+        showBillForm = true
     }
 
-    fun openEditCustomerDialog(customer: CustomerEntity) {
-        editingCustomer = customer
-        suggestedCode = customer.customerCode
-        showCustomerDialog = true
+    fun openEditBill(bill: BillRecordEntity) {
+        editingBill = bill
+        formInitialEpochDay = bill.collectionDateEpochDay
+        showBillForm = true
     }
 
     Scaffold(
@@ -187,55 +150,61 @@ private fun MainAppShell(viewModel: IspViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (currentTab != BillTab.DASHBOARD) {
+                FloatingActionButton(
+                    onClick = { openNewBill() },
+                    containerColor = RoyalBlue,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("collect_bill_fab")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = s.collectBillBtn)
+                }
+            }
+        },
         bottomBar = {
             Column(modifier = Modifier.navigationBarsPadding()) {
-                // Bottom Navigation Bar hidden on deep profile sub-screen? Keep accessible OR clean bar + mandatory footer!
-                if (activeProfileCustomerId == null) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 4.dp,
-                        windowInsets = WindowInsets(0.dp)
-                    ) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            val label = when (tab) {
-                                MainTab.DASHBOARD -> s.navDashboard
-                                MainTab.CUSTOMERS -> s.navCustomers
-                                MainTab.DAILY -> s.navDaily
-                                MainTab.REPORTS -> s.navReports
-                                MainTab.SETTINGS -> s.navSettings
-                            }
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    activeProfileCustomerId = null
-                                    currentTab = tab
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Color.White,
-                                    selectedTextColor = RoyalBlue,
-                                    indicatorColor = RoyalBlue
-                                ),
-                                modifier = Modifier.testTag("nav_tab_${tab.route}")
-                            )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 4.dp,
+                    windowInsets = WindowInsets(0.dp)
+                ) {
+                    BillTab.entries.forEach { tab ->
+                        val selected = currentTab == tab
+                        val label = when (tab) {
+                            BillTab.DASHBOARD -> s.navDashboard
+                            BillTab.DAILY -> s.navDaily
+                            BillTab.MONTHLY -> s.navMonthly
+                            BillTab.BILLS -> s.navBills
                         }
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { currentTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = RoyalBlue,
+                                indicatorColor = RoyalBlue
+                            ),
+                            modifier = Modifier.testTag("nav_tab_${tab.route}")
+                        )
                     }
                 }
-                // Mandatory Developer Credit Footer visible on EVERY screen including Dashboard & Profile
+                // Mandatory permanent footer visible on every screen
                 DeveloperFooter()
             }
         }
@@ -245,202 +214,112 @@ private fun MainAppShell(viewModel: IspViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val profileId = activeProfileCustomerId
-            val profileSummary = profileId?.let { id -> allSummaries.firstOrNull { it.customer.id == id } }
+            Crossfade(targetState = currentTab, label = "bill_tab_crossfade") { tab ->
+                when (tab) {
+                    BillTab.DASHBOARD -> DashboardScreen(
+                        state = dashboardState,
+                        onToggleLanguage = {
+                            viewModel.setLanguage(
+                                if (prefs.language == AppLanguage.BN) AppLanguage.EN else AppLanguage.BN
+                            )
+                        },
+                        onOpenBackup = { showBackupDialog = true },
+                        onCollectBill = { openNewBill() },
+                        onOpenMonthlyTab = { currentTab = BillTab.MONTHLY },
+                        onDayClick = { selectedDayEpoch = it }
+                    )
 
-            if (profileId != null && profileSummary != null) {
-                val custPayments by viewModel.observePaymentsForCustomer(profileId)
-                    .collectAsStateWithLifecycle(initialValue = emptyList())
-                CustomerProfileScreen(
-                    summary = profileSummary,
-                    payments = custPayments,
-                    onBack = { activeProfileCustomerId = null },
-                    onEditCustomer = { openEditCustomerDialog(profileSummary.customer) },
-                    onDeleteCustomer = {
-                        viewModel.deleteCustomer(profileSummary.customer) {
-                            activeProfileCustomerId = null
-                            viewModel.emitMessage(s.done)
-                        }
-                    },
-                    onToggleConnection = { status ->
-                        viewModel.setConnectionStatus(profileSummary.customer, status)
-                        viewModel.emitMessage(s.savedMsg)
-                    },
-                    onCollectBill = { paymentTarget = profileSummary },
-                    onDeletePayment = { pay -> viewModel.deletePayment(pay) }
-                )
-            } else {
-                Crossfade(targetState = currentTab, label = "tab_crossfade") { tab ->
-                    when (tab) {
-                        MainTab.DASHBOARD -> DashboardScreen(
-                            settings = settings,
-                            metrics = metrics,
-                            onToggleLanguage = {
-                                viewModel.setLanguage(
-                                    if (settings.language == AppLanguage.BN) AppLanguage.EN else AppLanguage.BN
-                                )
-                            },
-                            onLockClick = viewModel::lockNow,
-                            onAddCustomer = ::openAddCustomerDialog,
-                            onOpenCustomers = { filter ->
-                                viewModel.setCustomerFilter(filter)
-                                currentTab = MainTab.CUSTOMERS
-                            },
-                            onOpenCustomerProfile = { id -> activeProfileCustomerId = id },
-                            onCollectBill = { paymentTarget = it },
-                            onOpenDailyAddExpense = {
-                                currentTab = MainTab.DAILY
-                                showAddExpenseDialog = true
-                            },
-                            onSendAlerts = viewModel::sendAlertsNow
-                        )
+                    BillTab.DAILY -> DailyReportScreen(
+                        dailyTotals = dailyTotals,
+                        onDayClick = { selectedDayEpoch = it },
+                        onAddBillClick = { openNewBill() }
+                    )
 
-                        MainTab.CUSTOMERS -> CustomersScreen(
-                            customers = filteredCustomers,
-                            totalCount = allSummaries.size,
-                            searchQuery = searchQuery,
-                            activeFilter = customerFilter,
-                            onSearchChange = viewModel::setSearchQuery,
-                            onFilterChange = viewModel::setCustomerFilter,
-                            onAddCustomerClick = ::openAddCustomerDialog,
-                            onOpenProfile = { id -> activeProfileCustomerId = id },
-                            onCollectBill = { paymentTarget = it }
-                        )
+                    BillTab.MONTHLY -> MonthlyReportScreen(
+                        report = monthlyReport,
+                        onPrevMonth = { viewModel.shiftMonth(-1) },
+                        onNextMonth = { viewModel.shiftMonth(1) },
+                        onDayClick = { selectedDayEpoch = it }
+                    )
 
-                        MainTab.DAILY -> DailyAccountsScreen(
-                            dailySummary = dailySummary,
-                            onDateChange = viewModel::setDailyEpochDay,
-                            onAddExpenseClick = { showAddExpenseDialog = true },
-                            onDeletePayment = viewModel::deletePayment,
-                            onDeleteExpense = viewModel::deleteExpense
-                        )
-
-                        MainTab.REPORTS -> ReportsScreen(
-                            customers = allSummaries,
-                            buildReport = viewModel::buildReport,
-                            onExportPdf = { report, prefix, uri, onShare ->
-                                viewModel.exportReportPdf(
-                                    report = report,
-                                    filePrefix = prefix,
-                                    targetUri = uri,
-                                    successMsg = s.exportSuccess,
-                                    failMsg = s.exportFailed,
-                                    onShareFile = onShare
-                                )
-                            },
-                            onExportExcel = { report, prefix, uri, onShare ->
-                                viewModel.exportReportExcel(
-                                    report = report,
-                                    filePrefix = prefix,
-                                    targetUri = uri,
-                                    successMsg = s.exportSuccess,
-                                    failMsg = s.exportFailed,
-                                    onShareFile = onShare
-                                )
-                            }
-                        )
-
-                        MainTab.SETTINGS -> SettingsScreen(
-                            settings = settings,
-                            onLanguageChange = viewModel::setLanguage,
-                            onDarkThemeChange = viewModel::setDarkTheme,
-                            onSaveBusinessProfile = { name, phone, addr ->
-                                viewModel.updateBusinessProfile(name, phone, addr, s.savedMsg)
-                            },
-                            onSaveBillingDefaults = { due, grace, rem ->
-                                viewModel.updateBillingDefaults(due, grace, rem, s.savedMsg)
-                            },
-                            onSendAlertsNow = viewModel::sendAlertsNow,
-                            onSetPassword = { pwd ->
-                                viewModel.setAdminPassword(pwd) {
-                                    viewModel.emitMessage(s.passwordSaved)
-                                }
-                            },
-                            onToggleLock = viewModel::setAdminLockEnabled,
-                            onRemovePassword = {
-                                viewModel.removeAdminPassword()
-                                viewModel.emitMessage(s.savedMsg)
-                            },
-                            onLockNow = viewModel::lockNow,
-                            onAutoBackupToggle = viewModel::setAutoBackupEnabled,
-                            onBackupLocal = { viewModel.runManualBackup(s.backupSavedMsg) },
-                            onExportBackupUri = { uri -> viewModel.exportBackupToUri(uri, s.backupSavedMsg) },
-                            onShareBackup = viewModel::shareBackupFile,
-                            onRestoreAutoBackup = { viewModel.restoreFromAutoBackup(s.restoreSuccessMsg) },
-                            onRestoreUri = { uri -> viewModel.restoreFromUri(uri, s.restoreSuccessMsg) },
-                            onSaveMikrotik = { h, p, u, prof ->
-                                viewModel.updateMikrotikConfig(h, p, u, prof, s.savedMsg)
-                            }
-                        )
-                    }
+                    BillTab.BILLS -> BillsListScreen(
+                        bills = filteredBills,
+                        searchQuery = searchQuery,
+                        onSearchChange = viewModel::setSearchQuery,
+                        onEditBill = ::openEditBill,
+                        onDeleteBill = { billToDelete = it },
+                        onAddBillClick = { openNewBill() }
+                    )
                 }
             }
         }
     }
 
-    if (showCustomerDialog) {
-        AddEditCustomerDialog(
-            existingCustomer = editingCustomer,
-            defaultDueDay = settings.defaultDueDay,
-            defaultGraceDays = settings.defaultGraceDays,
-            suggestedCode = suggestedCode,
-            onDismiss = { showCustomerDialog = false },
-            onSave = { code, name, mobile, addr, bill, prevDue, connDate, dueDay, grace, pkg, status, pppoe, notes ->
-                viewModel.saveCustomer(
-                    existingId = editingCustomer?.id,
-                    customerCode = code,
-                    name = name,
-                    mobile = mobile,
-                    address = addr,
-                    monthlyBill = bill,
-                    previousDue = prevDue,
-                    connectionDateEpochDay = connDate,
-                    dueDayOfMonth = dueDay,
-                    graceDays = grace,
-                    packageName = pkg,
-                    connectionStatus = status,
-                    pppoeUser = pppoe,
-                    notes = notes
-                ) { result ->
-                    result.onSuccess {
-                        showCustomerDialog = false
-                        viewModel.emitMessage(s.savedMsg)
-                    }
-                }
-            }
-        )
-    }
-
-    paymentTarget?.let { target ->
-        RecordPaymentDialog(
-            summary = target,
-            onDismiss = { paymentTarget = null },
-            onConfirm = { amount, method, date, ym, ref, note ->
-                viewModel.recordPayment(
-                    customer = target.customer,
-                    amount = amount,
-                    method = method,
-                    paymentDateEpochDay = date,
-                    billingMonth = ym,
-                    reference = ref,
-                    note = note
+    if (showBillForm) {
+        BillFormDialog(
+            existingBill = editingBill,
+            initialEpochDay = formInitialEpochDay,
+            onDismiss = { showBillForm = false },
+            onSave = { custId, custName, amountMinor, dateEpoch ->
+                val isEdit = editingBill != null
+                viewModel.saveBill(
+                    existing = editingBill,
+                    customerId = custId,
+                    customerName = custName,
+                    amountMinor = amountMinor,
+                    collectionDateEpochDay = dateEpoch,
+                    successMsg = if (isEdit) s.billUpdatedMsg else s.billSavedMsg
                 ) {
-                    paymentTarget = null
-                    viewModel.emitMessage(s.savedMsg)
+                    showBillForm = false
                 }
             }
         )
     }
 
-    if (showAddExpenseDialog) {
-        AddExpenseDialog(
-            initialEpochDay = dailySummary.epochDay,
-            onDismiss = { showAddExpenseDialog = false },
-            onConfirm = { title, cat, amt, day, method, note ->
-                viewModel.addExpense(title, cat, amt, day, method, note) {
-                    showAddExpenseDialog = false
-                    viewModel.emitMessage(s.savedMsg)
+    selectedDayEpoch?.let { epoch ->
+        val dayBills = remember(allBills, epoch) {
+            allBills.filter { it.collectionDateEpochDay == epoch }
+        }
+        DayBillsDialog(
+            epochDay = epoch,
+            bills = dayBills,
+            onDismiss = { selectedDayEpoch = null },
+            onAddBillForDate = { d ->
+                selectedDayEpoch = null
+                openNewBill(d)
+            },
+            onEditBill = { bill -> openEditBill(bill) },
+            onDeleteBill = { bill -> billToDelete = bill }
+        )
+    }
+
+    billToDelete?.let { bill ->
+        ConfirmDeleteDialog(
+            title = s.deleteConfirmTitle,
+            message = "${bill.customerName} (${bill.customerId}) — ${DateUtils.formatMoney(bill.amountMinor, s.language)}\n${s.deleteConfirmMsg}",
+            confirmLabel = s.delete,
+            onConfirm = {
+                viewModel.deleteBill(bill, s.billDeletedMsg)
+                billToDelete = null
+            },
+            onDismiss = { billToDelete = null }
+        )
+    }
+
+    if (showBackupDialog) {
+        BackupRestoreDialog(
+            lastBackupMillis = prefs.lastBackupMillis,
+            onDismiss = { showBackupDialog = false },
+            onExportToUri = { uri ->
+                viewModel.exportBackupToUri(uri, s.backupSuccessMsg, s.backupErrorMsg)
+            },
+            onShareBackup = {
+                viewModel.shareBackup(s.backupErrorMsg) { file ->
+                    viewModel.shareBackupFile(file, s.shareBackupBtn)
                 }
+            },
+            onRestoreFromUri = { uri ->
+                viewModel.restoreFromUri(uri, s.restoreSuccessMsg, s.backupErrorMsg)
             }
         )
     }

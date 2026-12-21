@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "ISP Billing Manager"
+rootProject.name = "Bill Collect"
 
 include(":app")

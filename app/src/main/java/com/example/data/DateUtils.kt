@@ -1,18 +1,91 @@
 package com.example.data
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.abs
 
 /**
- * API-level 24 compatible date utilities using epoch days (UTC midnight normalized).
+ * Exact currency (poisha Long) & API 24 compatible date utilities for Bill Collect.
  */
 object DateUtils {
     private const val MS_PER_DAY = 86_400_000L
+
+    private val banglaMonths = listOf(
+        "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    )
+
+    private val englishMonths = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+
+    fun toBanglaDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            sb.append(
+                if (ch in '0'..'9') ('০'.code + (ch - '0')).toChar() else ch
+            )
+        }
+        return sb.toString()
+    }
+
+    fun formatNumber(value: Int, language: AppLanguage): String {
+        val s = value.toString()
+        return if (language == AppLanguage.BN) toBanglaDigits(s) else s
+    }
+
+    /**
+     * Parses user-entered decimal text into exact poisha (minor units = BDT * 100).
+     * Rejects non-positive, invalid, or overflowing values cleanly.
+     */
+    fun parseAmountToMinor(raw: String): Long? {
+        val normalized = raw
+            .trim()
+            .replace(",", "")
+            .map { ch ->
+                if (ch in '০'..'৯') ('0'.code + (ch - '০')).toChar() else ch
+            }
+            .joinToString("")
+        if (normalized.isBlank()) return null
+        return try {
+            val bd = BigDecimal(normalized)
+            if (bd <= BigDecimal.ZERO) return null
+            val scaled = bd.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP)
+            scaled.longValueExact().takeIf { it > 0L }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun formatMinorPlain(amountMinor: Long): String {
+        val whole = amountMinor / 100
+        val frac = kotlin.math.abs(amountMinor % 100)
+        return if (frac == 0L) {
+            whole.toString()
+        } else {
+            String.format(Locale.US, "%d.%02d", whole, frac)
+        }
+    }
+
+    fun formatMoney(amountMinor: Long, language: AppLanguage, withUnit: Boolean = false): String {
+        val whole = amountMinor / 100
+        val frac = kotlin.math.abs(amountMinor % 100)
+        val nf = NumberFormat.getNumberInstance(Locale.US)
+        val wholeStr = nf.format(whole)
+        val raw = if (frac == 0L) wholeStr else String.format(Locale.US, "%s.%02d", wholeStr, frac)
+        val localized = if (language == AppLanguage.BN) toBanglaDigits(raw) else raw
+        return if (withUnit) {
+            if (language == AppLanguage.BN) "$localized টাকা" else "৳$localized"
+        } else {
+            "৳$localized"
+        }
+    }
 
     fun todayEpochDay(): Long {
         val cal = Calendar.getInstance()
@@ -33,11 +106,7 @@ object DateUtils {
         }
         return Calendar.getInstance().apply {
             clear()
-            set(
-                utc.get(Calendar.YEAR),
-                utc.get(Calendar.MONTH),
-                utc.get(Calendar.DAY_OF_MONTH)
-            )
+            set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
         }.timeInMillis
     }
 
@@ -45,23 +114,33 @@ object DateUtils {
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             timeInMillis = epochDay * MS_PER_DAY
         }
-        return Triple(
-            utc.get(Calendar.YEAR),
-            utc.get(Calendar.MONTH) + 1,
-            utc.get(Calendar.DAY_OF_MONTH)
-        )
+        return Triple(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH) + 1, utc.get(Calendar.DAY_OF_MONTH))
     }
 
     fun ymdToEpochDay(year: Int, month1Based: Int, day: Int): Long {
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()
-            val maxDay = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                clear()
-                set(year, month1Based - 1, 1)
-            }.getActualMaximum(Calendar.DAY_OF_MONTH)
+            set(year, month1Based - 1, 1)
+            val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
             set(year, month1Based - 1, day.coerceIn(1, maxDay))
         }
         return utc.timeInMillis / MS_PER_DAY
+    }
+
+    fun daysInMonth(yearMonth: String): Int {
+        val (y, m) = parseYearMonth(yearMonth)
+        return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(y, m - 1, 1)
+        }.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+
+    fun parseYearMonth(yearMonth: String): Pair<Int, Int> {
+        val parts = yearMonth.split("-")
+        val now = Calendar.getInstance()
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: now.get(Calendar.YEAR)
+        val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 12) ?: (now.get(Calendar.MONTH) + 1)
+        return y to m
     }
 
     fun currentYearMonth(): String {
@@ -74,20 +153,43 @@ object DateUtils {
         return String.format(Locale.US, "%04d-%02d", y, m)
     }
 
-    fun epochDayToYear(epochDay: Long): Int {
-        return epochDayToYmd(epochDay).first
+    fun shiftYearMonth(yearMonth: String, deltaMonths: Int): String {
+        val (y, m) = parseYearMonth(yearMonth)
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(y, m - 1, 1)
+            add(Calendar.MONTH, deltaMonths)
+        }
+        return String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
-    fun formatDate(epochDay: Long, language: AppLanguage = AppLanguage.EN): String {
-        val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
-        val sdf = SimpleDateFormat("dd MMM yyyy", locale)
-        return sdf.format(Date(epochDayToMillis(epochDay)))
+    fun formatDayMonth(epochDay: Long, language: AppLanguage): String {
+        val (_, m, d) = epochDayToYmd(epochDay)
+        val dd = String.format(Locale.US, "%02d", d)
+        return if (language == AppLanguage.BN) {
+            "${toBanglaDigits(dd)} ${banglaMonths[m - 1]}"
+        } else {
+            "$dd ${englishMonths[m - 1]}"
+        }
     }
 
-    fun formatShortDate(epochDay: Long, language: AppLanguage = AppLanguage.EN): String {
-        val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
-        val sdf = SimpleDateFormat("dd MMM", locale)
-        return sdf.format(Date(epochDayToMillis(epochDay)))
+    fun formatDate(epochDay: Long, language: AppLanguage): String {
+        val (y, m, d) = epochDayToYmd(epochDay)
+        val dd = String.format(Locale.US, "%02d", d)
+        return if (language == AppLanguage.BN) {
+            "${toBanglaDigits(dd)} ${banglaMonths[m - 1]} ${toBanglaDigits(y.toString())}"
+        } else {
+            "$dd ${englishMonths[m - 1]} $y"
+        }
+    }
+
+    fun formatMonthLabel(yearMonth: String, language: AppLanguage): String {
+        val (y, m) = parseYearMonth(yearMonth)
+        return if (language == AppLanguage.BN) {
+            "${banglaMonths[m - 1]} ${toBanglaDigits(y.toString())}"
+        } else {
+            "${englishMonths[m - 1]} $y"
+        }
     }
 
     fun formatDateIso(epochDay: Long): String {
@@ -95,101 +197,32 @@ object DateUtils {
         return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
     }
 
-    fun formatMonthLabel(yearMonth: String, language: AppLanguage): String {
-        val parts = yearMonth.split("-")
-        if (parts.size != 2) return yearMonth
-        val year = parts[0].toIntOrNull() ?: return yearMonth
-        val month = parts[1].toIntOrNull() ?: return yearMonth
-        val cal = Calendar.getInstance().apply {
-            clear()
-            set(year, month - 1, 1)
-        }
-        val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
-        return SimpleDateFormat("MMMM yyyy", locale).format(cal.time)
-    }
-
     fun formatTimestamp(millis: Long, language: AppLanguage): String {
         val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", locale).format(Date(millis))
     }
 
-    fun nextMonthSameDay(yearMonth: String, dueDay: Int): Long {
-        val parts = yearMonth.split("-")
-        val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: (Calendar.getInstance().get(Calendar.MONTH) + 1)
-        return ymdToEpochDay(y, m, dueDay)
-    }
+    fun buildMonthlyReport(yearMonth: String, allBills: List<BillRecordEntity>): MonthlyReport {
+        val (y, m) = parseYearMonth(yearMonth)
+        val numDays = daysInMonth(yearMonth)
+        val monthBills = allBills.filter { it.yearMonth == yearMonth }
+        val byDay = monthBills.groupBy { it.collectionDateEpochDay }
 
-    fun formatCurrency(amount: Double, language: AppLanguage = AppLanguage.EN): String {
-        val nf = NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = if (abs(amount - amount.toLong()) < 0.005) 0 else 2
-            maximumFractionDigits = 2
-        }
-        val formatted = nf.format(amount)
-        return "৳$formatted"
-    }
-
-    fun parseCurrencyPlain(amount: Double): String {
-        return if (abs(amount - amount.toLong()) < 0.005) {
-            amount.toLong().toString()
-        } else {
-            String.format(Locale.US, "%.2f", amount)
-        }
-    }
-
-    fun computeBillingSummary(
-        customer: CustomerEntity,
-        allPaymentsForCustomer: List<PaymentEntity>,
-        currentMonth: String = currentYearMonth(),
-        todayEpochDay: Long = todayEpochDay()
-    ): CustomerBillingSummary {
-        val paidThisMonth = allPaymentsForCustomer
-            .filter { it.billingMonth == currentMonth }
-            .sumOf { it.amount }
-        val totalPayable = (customer.monthlyBill + customer.previousDue).coerceAtLeast(0.0)
-        val remainingDue = (totalPayable - paidThisMonth).coerceAtLeast(0.0)
-
-        val daysUntilDue = customer.nextDueDateEpochDay - todayEpochDay
-        val closingDateEpochDay = customer.nextDueDateEpochDay + customer.autoCloseGraceDays
-        val daysUntilClose = closingDateEpochDay - todayEpochDay
-
-        val status = when {
-            remainingDue <= 0.0 -> BillStatus.PAID
-            todayEpochDay > customer.nextDueDateEpochDay -> BillStatus.OVERDUE
-            paidThisMonth > 0.0 -> BillStatus.PARTIAL
-            else -> BillStatus.UNPAID
-        }
-
-        val isDueReminderActive = remainingDue > 0.0 && (
-            daysUntilDue in 0..3 ||
-                daysUntilClose in 0..3 ||
-                status == BillStatus.OVERDUE
+        val rows = (1..numDays).map { day ->
+            val epoch = ymdToEpochDay(y, m, day)
+            val dayList = byDay[epoch].orEmpty()
+            MonthlyDayRow(
+                dayOfMonth = day,
+                epochDay = epoch,
+                totalMinor = dayList.sumOf { it.amountMinor },
+                billCount = dayList.size
             )
-
-        val lastPaymentDate = allPaymentsForCustomer.maxByOrNull { it.paymentDateEpochDay }?.paymentDateEpochDay
-
-        return CustomerBillingSummary(
-            customer = customer,
-            paidThisMonth = paidThisMonth,
-            totalPayable = totalPayable,
-            remainingDue = remainingDue,
-            status = status,
-            closingDateEpochDay = closingDateEpochDay,
-            daysUntilDue = daysUntilDue,
-            daysUntilClose = daysUntilClose,
-            isDueReminderActive = isDueReminderActive,
-            lastPaymentDateEpochDay = lastPaymentDate
-        )
-    }
-
-    fun computePreviousYearMonth(currentYm: String): String {
-        val parts = currentYm.split("-")
-        val y = parts.getOrNull(0)?.toIntOrNull() ?: return currentYm
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: return currentYm
-        return if (m <= 1) {
-            String.format(Locale.US, "%04d-12", y - 1)
-        } else {
-            String.format(Locale.US, "%04d-%02d", y, m - 1)
         }
+        return MonthlyReport(
+            yearMonth = yearMonth,
+            days = rows,
+            totalMinor = monthBills.sumOf { it.amountMinor },
+            totalBills = monthBills.size
+        )
     }
 }

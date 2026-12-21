@@ -1,85 +1,72 @@
 package com.example.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class BackupPayload(
+data class BillBackupPayload(
     val schemaVersion: Int = 1,
-    val appName: String = "ISP Billing Manager",
+    val appName: String = "Bill Collect",
     val exportedAtMillis: Long = System.currentTimeMillis(),
-    val businessName: String = "",
-    val customers: List<CustomerEntity> = emptyList(),
-    val payments: List<PaymentEntity> = emptyList(),
-    val expenses: List<ExpenseEntity> = emptyList()
+    val bills: List<BillRecordEntity> = emptyList()
 )
 
 class BackupManager(private val context: Context) {
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()
-    private val adapter = moshi.adapter(BackupPayload::class.java).indent("  ")
+    private val adapter = moshi.adapter(BillBackupPayload::class.java).indent("  ")
 
     private val backupsDir: File
         get() = File(context.filesDir, "backups").apply { if (!exists()) mkdirs() }
 
-    private val autoBackupFile: File
-        get() = File(backupsDir, "auto_backup_latest.json")
+    private fun serialize(payload: BillBackupPayload): String = adapter.toJson(payload)
 
-    fun serialize(payload: BackupPayload): String = adapter.toJson(payload)
-
-    fun deserialize(json: String): BackupPayload? = runCatching {
+    private fun deserialize(json: String): BillBackupPayload? = runCatching {
         adapter.fromJson(json)
     }.getOrNull()
 
-    suspend fun saveAutoBackup(payload: BackupPayload): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            val json = serialize(payload)
-            autoBackupFile.writeText(json, Charsets.UTF_8)
-            autoBackupFile
-        }
-    }
-
-    fun findExistingAutoBackup(): File? = autoBackupFile.takeIf { it.exists() && it.length() > 0L }
-
-    suspend fun readAutoBackup(): Result<BackupPayload> = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = autoBackupFile
-            require(file.exists()) { "No automatic backup found yet." }
-            val json = file.readText(Charsets.UTF_8)
-            deserialize(json) ?: error("Backup file could not be parsed.")
-        }
-    }
-
-    suspend fun writeToUri(uri: Uri, payload: BackupPayload): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun writeToUri(uri: Uri, payload: BillBackupPayload): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val json = serialize(payload)
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
                 out.flush()
-            } ?: error("Unable to open destination file.")
+            } ?: error("Cannot open destination file.")
             Unit
         }
     }
 
-    suspend fun readFromUri(uri: Uri): Result<BackupPayload> = withContext(Dispatchers.IO) {
+    suspend fun readFromUri(uri: Uri): Result<BillBackupPayload> = withContext(Dispatchers.IO) {
         runCatching {
             val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                 it.readText()
-            } ?: error("Unable to open selected backup file.")
+            } ?: error("Cannot open selected backup file.")
             deserialize(json) ?: error("Invalid backup file format.")
         }
     }
 
-    suspend fun createShareableBackupFile(payload: BackupPayload): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun createShareableFile(payload: BillBackupPayload): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val file = File(backupsDir, "isp_backup_${DateUtils.formatDateIso(DateUtils.todayEpochDay())}.json")
+            val file = File(backupsDir, "bill_collect_backup_${DateUtils.formatDateIso(DateUtils.todayEpochDay())}.json")
             file.writeText(serialize(payload), Charsets.UTF_8)
             file
         }
+    }
+
+    fun shareBackupFile(file: File, chooserTitle: String) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, chooserTitle))
     }
 }

@@ -6,25 +6,23 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [CustomerEntity::class, PaymentEntity::class, ExpenseEntity::class],
+    entities = [BillRecordEntity::class],
     version = 1,
     exportSchema = false
 )
-abstract class IspDatabase : RoomDatabase() {
-    abstract fun customerDao(): CustomerDao
-    abstract fun paymentDao(): PaymentDao
-    abstract fun expenseDao(): ExpenseDao
+abstract class BillDatabase : RoomDatabase() {
+    abstract fun billDao(): BillDao
 
     companion object {
         @Volatile
-        private var INSTANCE: IspDatabase? = null
+        private var INSTANCE: BillDatabase? = null
 
-        fun getInstance(context: Context): IspDatabase {
+        fun getInstance(context: Context): BillDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
-                    IspDatabase::class.java,
-                    "isp_billing_manager.db"
+                    BillDatabase::class.java,
+                    "bill_collect.db"
                 )
                     .fallbackToDestructiveMigration(false)
                     .build()
