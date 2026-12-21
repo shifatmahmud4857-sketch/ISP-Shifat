@@ -263,4 +263,54 @@ object DateUtils {
             bills = dayBills
         )
     }
+
+    /**
+     * Exact next-month same day (clamped to end of month if needed).
+     * Example: 21 Dec 2026 -> 21 Jan 2027, 10 Jan 2027 -> 10 Feb 2027, 5 Mar 2027 -> 5 Apr 2027.
+     */
+    fun nextCollectionEpochDay(collectionEpochDay: Long): Long {
+        val (y, m, d) = epochDayToYmd(collectionEpochDay)
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(y, m - 1, 1)
+            add(Calendar.MONTH, 1)
+            val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+            set(Calendar.DAY_OF_MONTH, d.coerceIn(1, maxDay))
+        }
+        return cal.timeInMillis / MS_PER_DAY
+    }
+
+    /**
+     * Always 1 day before nextCollectionEpochDay.
+     * Example: 21 Dec 2026 -> next 21 Jan 2027 -> reminder 20 Jan 2027.
+     */
+    fun reminderEpochDay(collectionEpochDay: Long): Long =
+        nextCollectionEpochDay(collectionEpochDay) - 1L
+
+    fun triggerMillisForDayAndTime(epochDay: Long, hour24: Int, minute: Int): Long {
+        val (y, m, d) = epochDayToYmd(epochDay)
+        return Calendar.getInstance().apply {
+            clear()
+            set(y, m - 1, d, hour24.coerceIn(0, 23), minute.coerceIn(0, 59), 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun combineDateAndTimeMillis(epochDay: Long, hour24: Int, minute: Int): Long =
+        triggerMillisForDayAndTime(epochDay, hour24, minute)
+
+    fun extractHourMinute(millis: Long): Pair<Int, Int> {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return cal.get(Calendar.HOUR_OF_DAY) to cal.get(Calendar.MINUTE)
+    }
+
+    fun formatHourMinute(hour24: Int, minute: Int, language: AppLanguage): String {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour24.coerceIn(0, 23))
+            set(Calendar.MINUTE, minute.coerceIn(0, 59))
+        }
+        val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
+        return SimpleDateFormat("hh:mm a", locale).format(cal.time)
+    }
 }
+

@@ -7,11 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppLanguage
 import com.example.data.AuditLogEntity
 import com.example.data.BackupManager
-import com.example.data.BillConstants
 import com.example.data.BillDatabase
 import com.example.data.BillPrefs
 import com.example.data.BillPreferences
 import com.example.data.BillRecordEntity
+import com.example.data.BillReminderEntity
 import com.example.data.BillRepository
 import com.example.data.CustomerHistorySummary
 import com.example.data.DailyTotalItem
@@ -21,6 +21,7 @@ import com.example.data.MonthlyReport
 import com.example.data.OfficeHandoverSummary
 import com.example.data.PinSecurityUtils
 import com.example.data.ReportExporter
+import com.example.notifications.ReminderScheduler
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,7 +40,7 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     private val database = BillDatabase.getInstance(context)
     private val prefs = BillPreferences(context)
     private val backupManager = BackupManager(context)
-    private val repository = BillRepository(database, prefs, backupManager)
+    private val repository = BillRepository(context, database, prefs, backupManager)
 
     val appPrefs: StateFlow<BillPrefs> = repository.prefsFlow.stateIn(
         scope = viewModelScope,
@@ -60,14 +60,18 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = emptyList()
     )
 
-    // Security Auto-Lock state (1 hour timeout or manual lock)
+    val activeReminders: StateFlow<List<BillReminderEntity>> = repository.activeRemindersFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
     private val _authReady = MutableStateFlow(false)
     val authReady: StateFlow<Boolean> = _authReady.asStateFlow()
 
-    // Month/Date selections
     private val _selectedYearMonth = MutableStateFlow(DateUtils.currentYearMonth())
     val selectedYearMonth: StateFlow<String> = _selectedYearMonth.asStateFlow()
 
@@ -77,14 +81,20 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedYear = MutableStateFlow(DateUtils.currentYear())
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
 
-    val dashboardState: StateFlow<DashboardState> = allBills.map { bills ->
+    val dashboardState: StateFlow<DashboardState> = combine(allBills, activeReminders) { bills, reminders ->
         val today = DateUtils.todayEpochDay()
         val currentYm = DateUtils.currentYearMonth()
         val todayBills = bills.filter { it.collectionDateEpochDay == today }
         val monthBills = bills.filter { it.yearMonth == currentYm }
         val todayTotal = todayBills.sumOf { it.amountMinor }
         val todayHanded = todayBills.filter { it.isHandedOver }.sumOf { it.amountMinor }
+        val totalHandedAll = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
         val totalPendingAll = bills.filter { !it.isHandedOver }.sumOf { it.amountMinor }
+        val totalCustomers = bills.map { it.customerId.uppercase() }.distinct().size
+        val upcoming = reminders
+            .filter { it.reminderEpochDay >= today - 1L }
+            .sortedBy { it.reminderEpochDay }
+            .take(5)
 
         DashboardState(
             todayEpochDay = today,
@@ -94,10 +104,14 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             todayCustomerCount = todayBills.map { it.customerId.uppercase() }.distinct().size,
             todayHandedOverMinor = todayHanded,
             todayPendingMinor = todayTotal - todayHanded,
+            totalHandedOverAllMinor = totalHandedAll,
             totalPendingAllMinor = totalPendingAll,
+            totalCustomerCount = totalCustomers,
             monthTotalMinor = monthBills.sumOf { it.amountMinor },
             monthBillCount = monthBills.size,
-            currentMonthReport = DateUtils.buildMonthlyReport(currentYm, bills)
+            currentMonthReport = DateUtils.buildMonthlyReport(currentYm, bills),
+            upcomingReminders = upcoming,
+            recentBills = bills.take(5)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -110,10 +124,14 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
             todayCustomerCount = 0,
             todayHandedOverMinor = 0L,
             todayPendingMinor = 0L,
+            totalHandedOverAllMinor = 0L,
             totalPendingAllMinor = 0L,
+            totalCustomerCount = 0,
             monthTotalMinor = 0L,
             monthBillCount = 0,
-            currentMonthReport = DateUtils.buildMonthlyReport(DateUtils.currentYearMonth(), emptyList())
+            currentMonthReport = DateUtils.buildMonthlyReport(DateUtils.currentYearMonth(), emptyList()),
+            upcomingReminders = emptyList(),
+            recentBills = emptyList()
         )
     )
 
@@ -185,22 +203,23 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            evaluateAutoLock()
+            evaluateAutoLock(isAppLaunch = true)
             _authReady.value = true
         }
     }
 
     /**
-     * Checks whether the app should lock based on manual lock OR >= 1 hour elapsed since last activity.
+     * Checks whether the app should lock on launch, background return, or custom auto-lock timeout.
      */
-    fun evaluateAutoLock() {
+    fun evaluateAutoLock(isAppLaunch: Boolean = false) {
         viewModelScope.launch {
             val current = prefs.getOnce()
             if (current.pinEnabled && current.hasPin) {
                 val now = System.currentTimeMillis()
                 val elapsed = now - current.lastActiveMillis
-                val timedOut = current.lastActiveMillis == 0L || elapsed >= BillConstants.AUTO_LOCK_TIMEOUT_MILLIS
-                if (current.isManuallyLocked || timedOut) {
+                val timedOut = current.lastActiveMillis == 0L || elapsed >= current.autoLockTimeoutMillis
+                val shouldLock = isAppLaunch || current.isManuallyLocked || timedOut
+                if (shouldLock) {
                     _isLocked.value = true
                 } else {
                     _isLocked.value = false
@@ -208,6 +227,18 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else {
                 _isLocked.value = false
+            }
+        }
+    }
+
+    fun onAppBackgrounded() {
+        val current = appPrefs.value
+        if (current.pinEnabled && current.hasPin) {
+            if (current.lockOnBackground) {
+                _isLocked.value = true
+                viewModelScope.launch { prefs.setManuallyLocked(true) }
+            } else if (!_isLocked.value) {
+                viewModelScope.launch { prefs.recordActiveNow() }
             }
         }
     }
@@ -222,10 +253,14 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         val current = appPrefs.value
         val ok = PinSecurityUtils.verifyPin(pin, current.pinSalt, current.pinHash)
         if (ok) {
-            _isLocked.value = false
-            viewModelScope.launch { prefs.setManuallyLocked(false) }
+            unlockAfterAuth()
         }
         return ok
+    }
+
+    fun unlockAfterAuth() {
+        _isLocked.value = false
+        viewModelScope.launch { prefs.setManuallyLocked(false) }
     }
 
     fun lockAppNow() {
@@ -250,10 +285,40 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoLockMinutes(minutes: Int) {
+        viewModelScope.launch { prefs.setAutoLockMinutes(minutes) }
+    }
+
+    fun setLockOnBackground(enabled: Boolean) {
+        viewModelScope.launch { prefs.setLockOnBackground(enabled) }
+    }
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefs.setBiometricEnabled(enabled) }
+    }
+
     fun removePin() {
         viewModelScope.launch {
             prefs.removePin()
             _isLocked.value = false
+        }
+    }
+
+    fun setRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setRemindersEnabled(enabled)
+            if (enabled) {
+                repository.rescheduleAllReminders()
+            } else {
+                ReminderScheduler.cancelAllReminders(context)
+            }
+        }
+    }
+
+    fun setReminderTime(hour24: Int, minute: Int) {
+        viewModelScope.launch {
+            prefs.setReminderTime(hour24, minute)
+            repository.rescheduleAllReminders()
         }
     }
 
@@ -287,20 +352,31 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         rawCustomerId: String,
         customerName: String,
         address: String,
+        previousAmountMinor: Long,
         amountMinor: Long,
+        previousPaymentPaid: Boolean,
         epochDay: Long,
+        collectionTimeMillis: Long,
         isDuplicate: Boolean,
         successMsg: String,
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
-            repository.addBill(rawCustomerId, customerName, address, amountMinor, epochDay, isDuplicate)
-                .onSuccess {
-                    recordActivityIfUnlocked()
-                    _messages.tryEmit(successMsg)
-                    onDone()
-                }
-                .onFailure { err -> _messages.tryEmit(err.message ?: "Save failed") }
+            repository.addBill(
+                rawCustomerId = rawCustomerId,
+                customerName = customerName,
+                address = address,
+                previousAmountMinor = previousAmountMinor,
+                amountMinor = amountMinor,
+                previousPaymentPaid = previousPaymentPaid,
+                collectionDateEpochDay = epochDay,
+                collectionTimeMillis = collectionTimeMillis,
+                isDuplicate = isDuplicate
+            ).onSuccess {
+                recordActivityIfUnlocked()
+                _messages.tryEmit(successMsg)
+                onDone()
+            }.onFailure { err -> _messages.tryEmit(err.message ?: "Save failed") }
         }
     }
 
@@ -309,19 +385,32 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         rawCustomerId: String,
         customerName: String,
         address: String,
+        previousAmountMinor: Long,
         amountMinor: Long,
+        previousPaymentPaid: Boolean,
         epochDay: Long,
+        collectionTimeMillis: Long,
+        isHandedOver: Boolean,
         successMsg: String,
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
-            repository.updateBillWithAudit(existing, rawCustomerId, customerName, address, amountMinor, epochDay)
-                .onSuccess {
-                    recordActivityIfUnlocked()
-                    _messages.tryEmit(successMsg)
-                    onDone()
-                }
-                .onFailure { err -> _messages.tryEmit(err.message ?: "Update failed") }
+            repository.updateBillWithAudit(
+                existing = existing,
+                rawCustomerId = rawCustomerId,
+                customerName = customerName,
+                address = address,
+                previousAmountMinor = previousAmountMinor,
+                amountMinor = amountMinor,
+                previousPaymentPaid = previousPaymentPaid,
+                collectionDateEpochDay = epochDay,
+                collectionTimeMillis = collectionTimeMillis,
+                isHandedOver = isHandedOver
+            ).onSuccess {
+                recordActivityIfUnlocked()
+                _messages.tryEmit(successMsg)
+                onDone()
+            }.onFailure { err -> _messages.tryEmit(err.message ?: "Update failed") }
         }
     }
 

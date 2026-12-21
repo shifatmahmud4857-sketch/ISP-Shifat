@@ -19,13 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
@@ -50,8 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BillRecordEntity
 import com.example.data.DashboardState
 import com.example.data.DateUtils
+import com.example.ui.components.BillRecordCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.Navy800
 import com.example.ui.theme.Navy900
@@ -69,6 +72,11 @@ fun DashboardScreen(
     onHandoverClick: () -> Unit,
     onPdfReportsClick: () -> Unit,
     onOpenMonthlyReport: () -> Unit,
+    onOpenAllBills: () -> Unit,
+    onOpenCustomers: () -> Unit,
+    onCustomerClick: (String) -> Unit,
+    onEditBill: (BillRecordEntity) -> Unit,
+    onDeleteBill: (BillRecordEntity) -> Unit,
     onDayClick: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -138,10 +146,7 @@ fun DashboardScreen(
                         ) {
                             Button(
                                 onClick = onNewBillClick,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SkyAccent,
-                                    contentColor = Navy900
-                                ),
+                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent, contentColor = Navy900),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -172,13 +177,10 @@ fun DashboardScreen(
             }
         }
 
-        // 8 Mandatory Dashboard KPI Cards (4 rows × 2 columns)
+        // 8 Mandatory Dashboard KPI Cards
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DashboardKpiCard(
                         icon = Icons.Rounded.Today,
                         accent = RoyalBlue,
@@ -194,10 +196,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DashboardKpiCard(
                         icon = Icons.Rounded.Groups,
                         accent = StatusInfo,
@@ -213,15 +212,12 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DashboardKpiCard(
                         icon = Icons.Rounded.CheckCircle,
                         accent = StatusPaid,
                         label = s.dashTodayHandedOver,
-                        value = DateUtils.formatMoney(state.todayHandedOverMinor, s.language),
+                        value = DateUtils.formatMoney(state.totalHandedOverAllMinor, s.language),
                         modifier = Modifier
                             .weight(1f)
                             .clickable { onHandoverClick() }
@@ -230,22 +226,21 @@ fun DashboardScreen(
                         icon = Icons.Rounded.Schedule,
                         accent = StatusPartial,
                         label = s.dashTodayPending,
-                        value = DateUtils.formatMoney(state.todayPendingMinor, s.language),
+                        value = DateUtils.formatMoney(state.totalPendingAllMinor, s.language),
                         modifier = Modifier
                             .weight(1f)
                             .clickable { onHandoverClick() }
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DashboardKpiCard(
-                        icon = Icons.Rounded.AccountBalanceWallet,
+                        icon = Icons.Rounded.People,
                         accent = Navy900,
-                        label = s.dashTodayBillCount,
-                        value = "${DateUtils.formatNumber(state.todayBillCount, s.language)} ${s.billsUnit}",
-                        modifier = Modifier.weight(1f)
+                        label = s.dashTotalCustomers,
+                        value = "${DateUtils.formatNumber(state.totalCustomerCount, s.language)} ${s.customersUnit}",
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenCustomers() }
                     )
                     DashboardKpiCard(
                         icon = Icons.Rounded.TrendingUp,
@@ -256,6 +251,84 @@ fun DashboardScreen(
                             .weight(1f)
                             .clickable { onOpenMonthlyReport() }
                     )
+                }
+            }
+        }
+
+        // Next Bill Collection Reminders Card
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, RoyalBlue.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(20.dp))
+                        Text(
+                            text = s.dashRemindersTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Navy900
+                        )
+                    }
+                    if (state.upcomingReminders.isEmpty()) {
+                        Text(
+                            text = s.dashNoReminders,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        state.upcomingReminders.forEach { r ->
+                            Surface(
+                                color = SkyAccent.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onCustomerClick(r.customerId) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${r.customerId} • ${r.customerName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Navy900,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${s.nextCollectionLabel}: ${DateUtils.formatDate(r.nextCollectionEpochDay, s.language)}  |  ${s.reminderOnLabel}: ${DateUtils.formatDayMonth(r.reminderEpochDay, s.language)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = DateUtils.formatMoney(r.previousAmountMinor, s.language),
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = RoyalBlue
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -274,6 +347,35 @@ fun DashboardScreen(
                 Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = RoyalBlue)
                 Spacer(Modifier.width(8.dp))
                 Text(s.menuPdfReports, fontWeight = FontWeight.Bold, color = RoyalBlue)
+            }
+        }
+
+        // Recent Bill Collections Section
+        if (state.recentBills.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.dashRecentTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(onClick = onOpenAllBills) {
+                        Text(s.viewAll, fontWeight = FontWeight.Bold, color = RoyalBlue)
+                    }
+                }
+            }
+            items(state.recentBills, key = { "recent_${it.id}" }) { bill ->
+                BillRecordCard(
+                    bill = bill,
+                    showDate = true,
+                    onEdit = { onEditBill(bill) },
+                    onDelete = { onDeleteBill(bill) },
+                    onCustomerClick = { onCustomerClick(bill.customerId) }
+                )
             }
         }
 
@@ -345,10 +447,7 @@ fun DashboardScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 if (isToday) {
-                                    Surface(
-                                        color = RoyalBlue,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
+                                    Surface(color = RoyalBlue, shape = RoundedCornerShape(6.dp)) {
                                         Text(
                                             text = s.todayBadge,
                                             color = Color.White,

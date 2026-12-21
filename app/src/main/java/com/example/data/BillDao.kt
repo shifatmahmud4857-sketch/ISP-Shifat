@@ -58,3 +58,27 @@ interface AuditLogDao {
     @Query("DELETE FROM audit_logs")
     suspend fun deleteAll()
 }
+
+@Dao
+interface BillReminderDao {
+    @Query("SELECT * FROM bill_reminders WHERE isActive = 1 ORDER BY reminderEpochDay ASC, customerId ASC")
+    fun observeActiveReminders(): Flow<List<BillReminderEntity>>
+
+    @Query("SELECT * FROM bill_reminders ORDER BY reminderEpochDay ASC, customerId ASC")
+    suspend fun getAllRemindersOnce(): List<BillReminderEntity>
+
+    @Query("SELECT * FROM bill_reminders WHERE customerId = :customerId LIMIT 1")
+    suspend fun getByCustomerId(customerId: String): BillReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReminder(reminder: BillReminderEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(reminders: List<BillReminderEntity>)
+
+    @Query("DELETE FROM bill_reminders WHERE customerId = :customerId")
+    suspend fun deleteByCustomerId(customerId: String)
+
+    @Query("DELETE FROM bill_reminders")
+    suspend fun deleteAll()
+}

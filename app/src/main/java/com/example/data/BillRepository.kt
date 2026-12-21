@@ -1,20 +1,25 @@
 package com.example.data
 
+import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.example.notifications.ReminderScheduler
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 class BillRepository(
+    private val context: Context,
     private val database: BillDatabase,
     val prefs: BillPreferences,
     val backupManager: BackupManager
 ) {
     private val billDao = database.billDao()
     private val auditDao = database.auditLogDao()
+    private val reminderDao = database.billReminderDao()
 
     val allBillsFlow: Flow<List<BillRecordEntity>> = billDao.observeAllBills()
     val allAuditLogsFlow: Flow<List<AuditLogEntity>> = auditDao.observeAllLogs()
+    val activeRemindersFlow: Flow<List<BillReminderEntity>> = reminderDao.observeActiveReminders()
     val prefsFlow: Flow<BillPrefs> = prefs.prefsFlow
 
     suspend fun findLatestCustomer(customerId: String): BillRecordEntity? {
@@ -33,8 +38,11 @@ class BillRepository(
         rawCustomerId: String,
         customerName: String,
         address: String,
+        previousAmountMinor: Long,
         amountMinor: Long,
+        previousPaymentPaid: Boolean,
         collectionDateEpochDay: Long,
+        collectionTimeMillis: Long,
         isDuplicate: Boolean
     ): Result<Long> = runCatching {
         val normalizedId = BillConstants.normalizeCustomerId(rawCustomerId)
@@ -44,19 +52,24 @@ class BillRepository(
         require(amountMinor > 0L) { "Amount must be greater than zero." }
         val ym = DateUtils.epochDayToYearMonth(collectionDateEpochDay)
         val yr = DateUtils.epochDayToYear(collectionDateEpochDay)
-        billDao.insertBill(
+
+        val insertedId = billDao.insertBill(
             BillRecordEntity(
                 customerId = normalizedId,
                 customerName = customerName.trim(),
                 address = address.trim(),
+                previousAmountMinor = previousAmountMinor.coerceAtLeast(0L),
                 amountMinor = amountMinor,
+                previousPaymentPaid = previousPaymentPaid,
                 collectionDateEpochDay = collectionDateEpochDay,
                 yearMonth = ym,
                 year = yr,
-                createdAtMillis = System.currentTimeMillis(),
+                createdAtMillis = collectionTimeMillis,
                 isDuplicate = isDuplicate
             )
         )
+        refreshReminderForCustomer(normalizedId)
+        insertedId
     }
 
     suspend fun updateBillWithAudit(
@@ -64,8 +77,12 @@ class BillRepository(
         rawCustomerId: String,
         customerName: String,
         address: String,
+        previousAmountMinor: Long,
         amountMinor: Long,
-        collectionDateEpochDay: Long
+        previousPaymentPaid: Boolean,
+        collectionDateEpochDay: Long,
+        collectionTimeMillis: Long,
+        isHandedOver: Boolean
     ): Result<Unit> = runCatching {
         val normalizedId = BillConstants.normalizeCustomerId(rawCustomerId)
         require(normalizedId.length > BillConstants.CUSTOMER_ID_PREFIX.length) { "Customer ID is required." }
@@ -74,6 +91,11 @@ class BillRepository(
         require(amountMinor > 0L) { "Amount must be greater than zero." }
         val ym = DateUtils.epochDayToYearMonth(collectionDateEpochDay)
         val yr = DateUtils.epochDayToYear(collectionDateEpochDay)
+        val handedOverAt = when {
+            isHandedOver && !existing.isHandedOver -> System.currentTimeMillis()
+            isHandedOver -> existing.handedOverAtMillis
+            else -> 0L
+        }
 
         database.withTransaction {
             billDao.updateBill(
@@ -81,10 +103,15 @@ class BillRepository(
                     customerId = normalizedId,
                     customerName = customerName.trim(),
                     address = address.trim(),
+                    previousAmountMinor = previousAmountMinor.coerceAtLeast(0L),
                     amountMinor = amountMinor,
+                    previousPaymentPaid = previousPaymentPaid,
                     collectionDateEpochDay = collectionDateEpochDay,
                     yearMonth = ym,
-                    year = yr
+                    year = yr,
+                    createdAtMillis = collectionTimeMillis,
+                    isHandedOver = isHandedOver,
+                    handedOverAtMillis = handedOverAt
                 )
             )
             auditDao.insertLog(
@@ -94,17 +121,28 @@ class BillRepository(
                     oldCustomerId = existing.customerId,
                     oldCustomerName = existing.customerName,
                     oldAddress = existing.address,
+                    oldPreviousAmountMinor = existing.previousAmountMinor,
                     oldAmountMinor = existing.amountMinor,
+                    oldPreviousPaymentPaid = existing.previousPaymentPaid,
+                    oldHandedOver = existing.isHandedOver,
                     oldDateEpochDay = existing.collectionDateEpochDay,
                     newCustomerId = normalizedId,
                     newCustomerName = customerName.trim(),
                     newAddress = address.trim(),
+                    newPreviousAmountMinor = previousAmountMinor.coerceAtLeast(0L),
                     newAmountMinor = amountMinor,
+                    newPreviousPaymentPaid = previousPaymentPaid,
+                    newHandedOver = isHandedOver,
                     newDateEpochDay = collectionDateEpochDay,
                     changedAtMillis = System.currentTimeMillis()
                 )
             )
         }
+
+        if (!existing.customerId.equals(normalizedId, ignoreCase = true)) {
+            refreshReminderForCustomer(existing.customerId)
+        }
+        refreshReminderForCustomer(normalizedId)
     }
 
     suspend fun deleteBillWithAudit(bill: BillRecordEntity): Result<Unit> = runCatching {
@@ -116,13 +154,17 @@ class BillRepository(
                     oldCustomerId = bill.customerId,
                     oldCustomerName = bill.customerName,
                     oldAddress = bill.address,
+                    oldPreviousAmountMinor = bill.previousAmountMinor,
                     oldAmountMinor = bill.amountMinor,
+                    oldPreviousPaymentPaid = bill.previousPaymentPaid,
+                    oldHandedOver = bill.isHandedOver,
                     oldDateEpochDay = bill.collectionDateEpochDay,
                     changedAtMillis = System.currentTimeMillis()
                 )
             )
             billDao.deleteBill(bill)
         }
+        refreshReminderForCustomer(bill.customerId)
     }
 
     suspend fun setHandoverStatus(billId: Long, handedOver: Boolean): Result<Unit> = runCatching {
@@ -133,11 +175,62 @@ class BillRepository(
         )
     }
 
+    /**
+     * Recomputes the single unique next-month reminder for [customerId] based on their latest bill.
+     * Cancels the old reminder automatically if no bills remain or replaces it with the new date.
+     */
+    suspend fun refreshReminderForCustomer(customerId: String) {
+        val normalized = BillConstants.normalizeCustomerId(customerId)
+        val latest = billDao.findLatestByCustomerId(normalized)
+        if (latest == null) {
+            reminderDao.deleteByCustomerId(normalized)
+            ReminderScheduler.cancelReminder(context, normalized)
+            return
+        }
+
+        val currentPrefs = prefs.getOnce()
+        val nextColDay = DateUtils.nextCollectionEpochDay(latest.collectionDateEpochDay)
+        val reminderDay = nextColDay - 1L
+        val triggerMillis = DateUtils.triggerMillisForDayAndTime(
+            reminderDay,
+            currentPrefs.reminderHour,
+            currentPrefs.reminderMinute
+        )
+
+        val entity = BillReminderEntity(
+            customerId = normalized,
+            customerName = latest.customerName,
+            address = latest.address,
+            previousAmountMinor = latest.amountMinor,
+            lastCollectionEpochDay = latest.collectionDateEpochDay,
+            nextCollectionEpochDay = nextColDay,
+            reminderEpochDay = reminderDay,
+            scheduledTriggerMillis = triggerMillis,
+            isActive = true,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        reminderDao.upsertReminder(entity)
+
+        if (currentPrefs.remindersEnabled) {
+            ReminderScheduler.scheduleReminder(context, entity)
+        } else {
+            ReminderScheduler.cancelReminder(context, normalized)
+        }
+    }
+
+    suspend fun rescheduleAllReminders() {
+        ReminderScheduler.rescheduleAllActiveReminders(context)
+    }
+
     suspend fun exportBackupToUri(uri: Uri): Result<Int> = runCatching {
         val bills = billDao.getAllBillsOnce()
         val logs = auditDao.getAllLogsOnce()
+        val reminders = reminderDao.getAllRemindersOnce()
         val now = System.currentTimeMillis()
-        backupManager.writeToUri(uri, BillBackupPayload(exportedAtMillis = now, bills = bills, auditLogs = logs)).getOrThrow()
+        backupManager.writeToUri(
+            uri,
+            BillBackupPayload(exportedAtMillis = now, bills = bills, auditLogs = logs, reminders = reminders)
+        ).getOrThrow()
         prefs.setLastBackupMillis(now)
         bills.size
     }
@@ -145,9 +238,10 @@ class BillRepository(
     suspend fun createShareableBackup(): Result<File> = runCatching {
         val bills = billDao.getAllBillsOnce()
         val logs = auditDao.getAllLogsOnce()
+        val reminders = reminderDao.getAllRemindersOnce()
         val now = System.currentTimeMillis()
         val file = backupManager.createShareableFile(
-            BillBackupPayload(exportedAtMillis = now, bills = bills, auditLogs = logs)
+            BillBackupPayload(exportedAtMillis = now, bills = bills, auditLogs = logs, reminders = reminders)
         ).getOrThrow()
         prefs.setLastBackupMillis(now)
         file
@@ -155,14 +249,18 @@ class BillRepository(
 
     suspend fun restoreFromUri(uri: Uri): Result<Int> = runCatching {
         val payload = backupManager.readFromUri(uri).getOrThrow()
+        val distinctCustomers = mutableSetOf<String>()
         database.withTransaction {
             billDao.deleteAll()
             auditDao.deleteAll()
+            reminderDao.deleteAll()
             if (payload.bills.isNotEmpty()) {
                 val sanitized = payload.bills.map {
+                    val normId = BillConstants.normalizeCustomerId(it.customerId)
+                    distinctCustomers.add(normId)
                     it.copy(
                         id = 0,
-                        customerId = BillConstants.normalizeCustomerId(it.customerId),
+                        customerId = normId,
                         yearMonth = DateUtils.epochDayToYearMonth(it.collectionDateEpochDay),
                         year = DateUtils.epochDayToYear(it.collectionDateEpochDay)
                     )
@@ -173,6 +271,10 @@ class BillRepository(
                 auditDao.insertAll(payload.auditLogs.map { it.copy(id = 0) })
             }
         }
+        // Rebuild and re-schedule fresh reminders from restored bills (prevents duplicates!)
+        ReminderScheduler.cancelAllReminders(context)
+        distinctCustomers.forEach { cid -> refreshReminderForCustomer(cid) }
+
         prefs.setLastBackupMillis(System.currentTimeMillis())
         payload.bills.size
     }

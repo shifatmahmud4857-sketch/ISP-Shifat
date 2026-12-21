@@ -16,7 +16,7 @@ object ReportExporter {
     private const val PAGE_WIDTH = 595 // A4 width in pt
     private const val PAGE_HEIGHT = 842 // A4 height in pt
     private const val MARGIN_H = 28f
-    private const val FOOTER_LINE = "Developer By Shifat Mahmud  |  Contact: 01859214857"
+    private const val FOOTER_LINE = "Developer By Shifat Mahmud  |  Banskhali, Chittagong, Bangladesh  |  Contact: 01859214857"
 
     private fun reportsDir(context: Context): File =
         File(context.cacheDir, "reports").apply { if (!exists()) mkdirs() }
@@ -41,16 +41,17 @@ object ReportExporter {
                 "Office Handed Over" to DateUtils.formatMoneyPdf(handedMinor),
                 "Remaining Pending" to DateUtils.formatMoneyPdf(pendingMinor)
             )
-            val headers = listOf("ID", "Customer Name", "Address", "Date", "Amount", "Handover")
-            val weights = listOf(1.0f, 1.9f, 1.8f, 1.1f, 1.1f, 1.0f)
+            val headers = listOf("ID", "Customer Name", "Address", "Date", "Prev Paid", "Amount", "Handover")
+            val weights = listOf(0.9f, 1.7f, 1.6f, 1.0f, 0.8f, 1.0f, 1.0f)
             val rows = bills.sortedWith(compareBy({ it.collectionDateEpochDay }, { it.customerId })).map { bill ->
                 listOf(
                     bill.customerId + if (bill.isDuplicate) "*" else "",
                     bill.customerName,
                     bill.address,
                     DateUtils.formatDateIso(bill.collectionDateEpochDay),
+                    if (bill.previousPaymentPaid) "Yes" else "No",
                     DateUtils.formatMoneyPdf(bill.amountMinor),
-                    if (bill.isHandedOver) "Handed Over" else "Pending"
+                    if (bill.isHandedOver) "Handed" else "Pending"
                 )
             }
             writePdfDocument(
@@ -285,13 +286,16 @@ object ReportExporter {
                 .append(',').append(csv("Handed Over")).append(',').append(csv(DateUtils.formatMinorPlain(handedMinor)))
                 .append(',').append(csv("Pending")).append(',').append(csv(DateUtils.formatMinorPlain(pendingMinor)))
                 .append("\n\n")
-            sb.append("Customer ID,Customer Name,Address,Collection Date,Bill Amount,Duplicate,Office Handover\n")
+            sb.append("Customer ID,Customer Name,Address,Collection Date,Collection Time,Previous Bill,Current Bill,Previous Payment Status,Duplicate,Office Handover\n")
             bills.sortedWith(compareBy({ it.collectionDateEpochDay }, { it.customerId })).forEach { b ->
                 sb.append(csv(b.customerId)).append(',')
                     .append(csv(b.customerName)).append(',')
                     .append(csv(b.address)).append(',')
                     .append(csv(DateUtils.formatDateIso(b.collectionDateEpochDay))).append(',')
+                    .append(csv(DateUtils.formatTimeOnly(b.createdAtMillis, AppLanguage.EN))).append(',')
+                    .append(csv(DateUtils.formatMinorPlain(b.previousAmountMinor))).append(',')
                     .append(csv(DateUtils.formatMinorPlain(b.amountMinor))).append(',')
+                    .append(csv(if (b.previousPaymentPaid) "Yes" else "No")).append(',')
                     .append(csv(if (b.isDuplicate) "YES" else "NO")).append(',')
                     .append(csv(if (b.isHandedOver) "Handed Over" else "Pending")).append('\n')
             }

@@ -54,8 +54,12 @@ fun EditBillDialog(
         rawCustomerId: String,
         customerName: String,
         address: String,
+        previousAmountMinor: Long,
         amountMinor: Long,
-        epochDay: Long
+        previousPaymentPaid: Boolean,
+        epochDay: Long,
+        collectionTimeMillis: Long,
+        isHandedOver: Boolean
     ) -> Unit,
     onDismiss: () -> Unit
 ) {

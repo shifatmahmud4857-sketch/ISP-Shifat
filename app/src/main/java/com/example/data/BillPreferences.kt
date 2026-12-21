@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,10 +21,17 @@ data class BillPrefs(
     val pinHash: String = "",
     val pinSalt: String = "",
     val pinEnabled: Boolean = false,
+    val autoLockMinutes: Int = 60, // 10, 15, 30, 60, or custom minutes
+    val lockOnBackground: Boolean = false,
+    val biometricEnabled: Boolean = false,
     val lastActiveMillis: Long = 0L,
-    val isManuallyLocked: Boolean = false
+    val isManuallyLocked: Boolean = false,
+    val remindersEnabled: Boolean = true,
+    val reminderHour: Int = 9,
+    val reminderMinute: Int = 0
 ) {
     val hasPin: Boolean get() = pinHash.isNotBlank() && pinSalt.isNotBlank()
+    val autoLockTimeoutMillis: Long get() = autoLockMinutes.coerceAtLeast(1) * 60_000L
 }
 
 class BillPreferences(private val context: Context) {
@@ -33,8 +41,14 @@ class BillPreferences(private val context: Context) {
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
         val PIN_ENABLED = booleanPreferencesKey("pin_enabled")
+        val AUTO_LOCK_MINUTES = intPreferencesKey("auto_lock_minutes")
+        val LOCK_ON_BACKGROUND = booleanPreferencesKey("lock_on_background")
+        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val LAST_ACTIVE_MILLIS = longPreferencesKey("last_active_millis")
         val IS_MANUALLY_LOCKED = booleanPreferencesKey("is_manually_locked")
+        val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
+        val REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
     }
 
     val prefsFlow: Flow<BillPrefs> = context.billCollectStore.data.map { prefs ->
@@ -44,8 +58,14 @@ class BillPreferences(private val context: Context) {
             pinHash = prefs[Keys.PIN_HASH] ?: "",
             pinSalt = prefs[Keys.PIN_SALT] ?: "",
             pinEnabled = prefs[Keys.PIN_ENABLED] ?: false,
+            autoLockMinutes = (prefs[Keys.AUTO_LOCK_MINUTES] ?: 60).coerceAtLeast(1),
+            lockOnBackground = prefs[Keys.LOCK_ON_BACKGROUND] ?: false,
+            biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             lastActiveMillis = prefs[Keys.LAST_ACTIVE_MILLIS] ?: 0L,
-            isManuallyLocked = prefs[Keys.IS_MANUALLY_LOCKED] ?: false
+            isManuallyLocked = prefs[Keys.IS_MANUALLY_LOCKED] ?: false,
+            remindersEnabled = prefs[Keys.REMINDERS_ENABLED] ?: true,
+            reminderHour = (prefs[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23),
+            reminderMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59)
         )
     }
 
@@ -76,6 +96,7 @@ class BillPreferences(private val context: Context) {
             it[Keys.PIN_SALT] = ""
             it[Keys.PIN_HASH] = ""
             it[Keys.PIN_ENABLED] = false
+            it[Keys.BIOMETRIC_ENABLED] = false
             it[Keys.IS_MANUALLY_LOCKED] = false
         }
     }
@@ -85,6 +106,20 @@ class BillPreferences(private val context: Context) {
             it[Keys.PIN_ENABLED] = enabled
             if (!enabled) it[Keys.IS_MANUALLY_LOCKED] = false
         }
+    }
+
+    suspend fun setAutoLockMinutes(minutes: Int) {
+        context.billCollectStore.edit {
+            it[Keys.AUTO_LOCK_MINUTES] = minutes.coerceIn(1, 1440)
+        }
+    }
+
+    suspend fun setLockOnBackground(enabled: Boolean) {
+        context.billCollectStore.edit { it[Keys.LOCK_ON_BACKGROUND] = enabled }
+    }
+
+    suspend fun setBiometricEnabled(enabled: Boolean) {
+        context.billCollectStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
     }
 
     suspend fun recordActiveNow() {
@@ -98,6 +133,17 @@ class BillPreferences(private val context: Context) {
         context.billCollectStore.edit {
             it[Keys.IS_MANUALLY_LOCKED] = locked
             if (!locked) it[Keys.LAST_ACTIVE_MILLIS] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setRemindersEnabled(enabled: Boolean) {
+        context.billCollectStore.edit { it[Keys.REMINDERS_ENABLED] = enabled }
+    }
+
+    suspend fun setReminderTime(hour24: Int, minute: Int) {
+        context.billCollectStore.edit {
+            it[Keys.REMINDER_HOUR] = hour24.coerceIn(0, 23)
+            it[Keys.REMINDER_MINUTE] = minute.coerceIn(0, 59)
         }
     }
 }

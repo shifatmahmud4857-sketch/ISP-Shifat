@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +18,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,22 +50,43 @@ import com.example.ui.theme.Navy900
 import com.example.ui.theme.Navy950
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.SkyAccent
-import com.example.ui.theme.StatusOverdue
+import com.example.ui.theme.StatusPaid
 
 @Composable
 fun PinLockScreen(
+    showBiometricButton: Boolean,
+    onRequestBiometric: () -> Unit,
     onVerifyPin: (String) -> Boolean
 ) {
     val s = LocalAppStrings.current
     var enteredPin by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    // Automatically launch native fingerprint prompt when available & enabled
+    LaunchedEffect(showBiometricButton) {
+        if (showBiometricButton) {
+            onRequestBiometric()
+        }
+    }
+
+    fun submitPin() {
+        if (enteredPin.length < 4) {
+            errorMsg = s.pinDigitsError
+            return
+        }
+        if (!onVerifyPin(enteredPin)) {
+            errorMsg = s.pinWrongError
+            enteredPin = ""
+        }
+    }
+
     fun onDigit(d: String) {
-        if (enteredPin.length >= 4) return
+        if (enteredPin.length >= 6) return
         errorMsg = null
         val updated = enteredPin + d
         enteredPin = updated
-        if (updated.length == 4) {
+        // Auto-unlock smoothly if 4..6 digit pin matches immediately at 6 digits
+        if (updated.length == 6) {
             if (!onVerifyPin(updated)) {
                 errorMsg = s.pinWrongError
                 enteredPin = ""
@@ -80,20 +105,20 @@ fun PinLockScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(62.dp)
                     .clip(CircleShape)
                     .background(SkyAccent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Lock, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(32.dp))
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(30.dp))
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = s.pinEnterTitle,
                 color = Color.White,
@@ -107,23 +132,23 @@ fun PinLockScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
 
-            // 4 PIN Dots
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                repeat(4) { idx ->
+            // Up to 6 PIN Dots (works cleanly for 4, 5, or 6 digit PINs)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(6) { idx ->
                     val filled = idx < enteredPin.length
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(16.dp)
                             .clip(CircleShape)
                             .background(if (filled) SkyAccent else Color.Transparent)
-                            .border(2.dp, if (filled) SkyAccent else Color.White.copy(alpha = 0.55f), CircleShape)
+                            .border(2.dp, if (filled) SkyAccent else Color.White.copy(alpha = 0.48f), CircleShape)
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = errorMsg ?: "",
                 color = Color(0xFFFCA5A5),
@@ -131,23 +156,21 @@ fun PinLockScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.height(20.dp)
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Clean Numeric Keypad
+            // Clean Numeric Keypad with OK/Checkmark button for 4–6 digit PINs
             val rows = listOf(
                 listOf("1", "2", "3"),
                 listOf("4", "5", "6"),
                 listOf("7", "8", "9"),
-                listOf("", "0", "DEL")
+                listOf("DEL", "0", "OK")
             )
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         row.forEach { key ->
-                            if (key.isEmpty()) {
-                                Spacer(Modifier.size(72.dp))
-                            } else if (key == "DEL") {
-                                Surface(
+                            when (key) {
+                                "DEL" -> Surface(
                                     onClick = {
                                         if (enteredPin.isNotEmpty()) {
                                             enteredPin = enteredPin.dropLast(1)
@@ -157,7 +180,7 @@ fun PinLockScreen(
                                     color = Color.White.copy(alpha = 0.12f),
                                     shape = CircleShape,
                                     modifier = Modifier
-                                        .size(72.dp)
+                                        .size(70.dp)
                                         .testTag("pin_key_del")
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -169,13 +192,29 @@ fun PinLockScreen(
                                         )
                                     }
                                 }
-                            } else {
-                                Surface(
+                                "OK" -> Surface(
+                                    onClick = { submitPin() },
+                                    color = if (enteredPin.length >= 4) StatusPaid else Color.White.copy(alpha = 0.12f),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .size(70.dp)
+                                        .testTag("pin_key_ok")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = "Unlock",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
+                                else -> Surface(
                                     onClick = { onDigit(key) },
                                     color = Color.White.copy(alpha = 0.14f),
                                     shape = CircleShape,
                                     modifier = Modifier
-                                        .size(72.dp)
+                                        .size(70.dp)
                                         .testTag("pin_key_$key")
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -183,7 +222,7 @@ fun PinLockScreen(
                                             text = key,
                                             fontFamily = PlusJakartaFontFamily,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 24.sp,
+                                            fontSize = 23.sp,
                                             color = Color.White
                                         )
                                     }
@@ -191,6 +230,25 @@ fun PinLockScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (showBiometricButton) {
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = onRequestBiometric,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SkyAccent.copy(alpha = 0.2f),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("pin_biometric_btn")
+                ) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(s.fingerprintPromptTitle, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

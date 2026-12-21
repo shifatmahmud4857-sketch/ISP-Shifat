@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -45,12 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BillConstants
 import com.example.data.BillRecordEntity
 import com.example.data.DateUtils
 import com.example.ui.i18n.LocalAppStrings
@@ -66,8 +70,8 @@ import java.util.TimeZone
 
 /**
  * Mandatory permanent footer displayed on every screen with exact text:
- * Developer By
- * Shifat Mahmud
+ * Developer By Shifat Mahmud
+ * Banskhali, Chittagong, Bangladesh
  * Contact: 01859214857
  */
 @Composable
@@ -81,27 +85,27 @@ fun DeveloperFooter(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "Developer By",
-            color = Color.White.copy(alpha = 0.78f),
-            fontFamily = PlusJakartaFontFamily,
-            fontSize = 8.5.sp,
-            lineHeight = 10.sp,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "Shifat Mahmud",
+            text = BillConstants.DEVELOPER_LINE_1,
             color = Color.White,
             fontFamily = PlusJakartaFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            lineHeight = 13.5.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
             textAlign = TextAlign.Center
         )
         Text(
-            text = "Contact: 01859214857",
+            text = BillConstants.DEVELOPER_LINE_2,
+            color = Color.White.copy(alpha = 0.8f),
+            fontFamily = PlusJakartaFontFamily,
+            fontSize = 8.5.sp,
+            lineHeight = 11.sp,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = BillConstants.DEVELOPER_LINE_3,
             color = SkyAccent,
             fontFamily = PlusJakartaFontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 9.5.sp,
             lineHeight = 12.sp,
             textAlign = TextAlign.Center
@@ -242,11 +246,35 @@ fun BillRecordCard(
                         DateUtils.formatTimeOnly(bill.createdAtMillis, s.language)
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                HandoverStatusBadge(isHandedOver = bill.isHandedOver)
+                Spacer(Modifier.size(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PreviousPaymentBadge(isPaid = bill.previousPaymentPaid)
+                    HandoverStatusBadge(isHandedOver = bill.isHandedOver)
+                }
             }
         }
+    }
+}
+
+@Composable
+fun PreviousPaymentBadge(isPaid: Boolean, modifier: Modifier = Modifier) {
+    val s = LocalAppStrings.current
+    val bg = if (isPaid) RoyalBlue.copy(alpha = 0.12f) else StatusOverdue.copy(alpha = 0.12f)
+    val fg = if (isPaid) RoyalBlue else StatusOverdue
+    Surface(modifier = modifier, color = bg, shape = RoundedCornerShape(8.dp)) {
+        Text(
+            text = "${s.prevPaidShort}: ${if (isPaid) s.yesLabel else s.noLabel}",
+            color = fg,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+        )
     }
 }
 
@@ -261,9 +289,9 @@ fun HandoverStatusBadge(isHandedOver: Boolean, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(8.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
                 imageVector = if (isHandedOver) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
@@ -423,6 +451,52 @@ fun DateSelectorField(
             dismissButton = { TextButton(onClick = { showPicker = false }) { Text(s.cancel) } }
         ) {
             DatePicker(state = state)
+        }
+    }
+}
+
+@Composable
+fun TimeSelectorField(
+    label: String,
+    hour24: Int,
+    minute: Int,
+    onTimeSelected: (hour24: Int, minute: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalAppStrings.current
+    val context = LocalContext.current
+    OutlinedCard(
+        onClick = {
+            TimePickerDialog(
+                context,
+                { _, h, m -> onTimeSelected(h, m) },
+                hour24,
+                minute,
+                false
+            ).show()
+        },
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = DateUtils.formatHourMinute(hour24, minute, s.language),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Icon(Icons.Rounded.AccessTime, contentDescription = label, tint = RoyalBlue)
         }
     }
 }

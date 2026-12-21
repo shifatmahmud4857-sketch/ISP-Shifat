@@ -25,14 +25,19 @@ object BillConstants {
         "নেয়াজর পাড়া",
         "চুম্মা পাড়া",
         "নোয়া পাড়া",
-        "ফকিরা মুড়া / বালুর চর"
+        "ফকিরা মুড়া / বালুর চর",
+        "বাহার উল্লাহ"
     )
 
     val FIXED_AMOUNTS = listOf(
         500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500
     )
 
-    const val AUTO_LOCK_TIMEOUT_MILLIS = 3_600_000L // 1 hour
+    val AUTO_LOCK_PRESET_MINUTES = listOf(10, 15, 30, 60)
+
+    const val DEVELOPER_LINE_1 = "Developer By Shifat Mahmud"
+    const val DEVELOPER_LINE_2 = "Banskhali, Chittagong, Bangladesh"
+    const val DEVELOPER_LINE_3 = "Contact: 01859214857"
 
     fun normalizeCustomerId(rawSuffixOrFull: String): String {
         val cleaned = rawSuffixOrFull.trim().uppercase()
@@ -64,11 +69,13 @@ data class BillRecordEntity(
     val customerId: String,
     val customerName: String,
     val address: String,
-    val amountMinor: Long, // Exact poisha (BDT * 100)
+    val previousAmountMinor: Long = 0L,
+    val amountMinor: Long, // Current Bill Amount in exact poisha (BDT * 100)
+    val previousPaymentPaid: Boolean = true, // true = হ্যাঁ, false = না
     val collectionDateEpochDay: Long,
     val yearMonth: String, // YYYY-MM
     val year: Int,
-    val createdAtMillis: Long = System.currentTimeMillis(),
+    val createdAtMillis: Long = System.currentTimeMillis(), // Collection date+time millis
     val isDuplicate: Boolean = false,
     val isHandedOver: Boolean = false,
     val handedOverAtMillis: Long = 0L
@@ -85,14 +92,37 @@ data class AuditLogEntity(
     val oldCustomerId: String,
     val oldCustomerName: String,
     val oldAddress: String,
+    val oldPreviousAmountMinor: Long = 0L,
     val oldAmountMinor: Long,
+    val oldPreviousPaymentPaid: Boolean = true,
+    val oldHandedOver: Boolean = false,
     val oldDateEpochDay: Long,
     val newCustomerId: String? = null,
     val newCustomerName: String? = null,
     val newAddress: String? = null,
+    val newPreviousAmountMinor: Long? = null,
     val newAmountMinor: Long? = null,
+    val newPreviousPaymentPaid: Boolean? = null,
+    val newHandedOver: Boolean? = null,
     val newDateEpochDay: Long? = null,
     val changedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "bill_reminders",
+    indices = [Index("reminderEpochDay"), Index("nextCollectionEpochDay")]
+)
+data class BillReminderEntity(
+    @PrimaryKey val customerId: String, // Unique per customer so duplicates cannot happen
+    val customerName: String,
+    val address: String,
+    val previousAmountMinor: Long,
+    val lastCollectionEpochDay: Long,
+    val nextCollectionEpochDay: Long,
+    val reminderEpochDay: Long, // Always nextCollectionEpochDay - 1
+    val scheduledTriggerMillis: Long,
+    val isActive: Boolean = true,
+    val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
 data class DailyTotalItem(
@@ -154,8 +184,12 @@ data class DashboardState(
     val todayCustomerCount: Int,
     val todayHandedOverMinor: Long,
     val todayPendingMinor: Long,
+    val totalHandedOverAllMinor: Long,
     val totalPendingAllMinor: Long,
+    val totalCustomerCount: Int,
     val monthTotalMinor: Long,
     val monthBillCount: Int,
-    val currentMonthReport: MonthlyReport
+    val currentMonthReport: MonthlyReport,
+    val upcomingReminders: List<BillReminderEntity>,
+    val recentBills: List<BillRecordEntity>
 )

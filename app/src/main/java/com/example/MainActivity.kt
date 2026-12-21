@@ -1,25 +1,23 @@
 package com.example
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -78,11 +76,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +90,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppLanguage
 import com.example.data.BillRecordEntity
 import com.example.data.DateUtils
+import com.example.notifications.ReminderWorker
+import com.example.security.BiometricHelper
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DeveloperFooter
 import com.example.ui.i18n.AppStrings
@@ -142,13 +144,14 @@ private fun AppDestination.label(s: AppStrings): String = when (this) {
     AppDestination.SETTINGS -> s.menuSettings
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ReminderWorker.ensureChannel(this)
         enableEdgeToEdge()
         setContent {
             IspBillingTheme(darkTheme = false) {
-                BillCollectApp()
+                BillCollectApp(activity = this)
             }
         }
     }
@@ -164,7 +167,11 @@ private sealed class PendingExportAction {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BillCollectApp(vm: BillViewModel = viewModel()) {
+fun BillCollectApp(
+    activity: FragmentActivity,
+    vm: BillViewModel = viewModel()
+) {
+    val context = LocalContext.current
     val prefs by vm.appPrefs.collectAsStateWithLifecycle()
     val allBills by vm.allBills.collectAsStateWithLifecycle()
     val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
@@ -183,13 +190,37 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    // Lifecycle auto-lock check (1 hour timeout)
+    val biometricAvailable = remember(context) { BiometricHelper.isBiometricAvailable(context) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(ReminderWorker.hasNotificationPermission(context))
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
+    }
+
+    // Request POST_NOTIFICATIONS once on Android 13+ when app unlocks and reminders are enabled
+    LaunchedEffect(authReady, isLocked, prefs.remindersEnabled) {
+        if (authReady && !isLocked && prefs.remindersEnabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ReminderWorker.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Lifecycle auto-lock & background lock check
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> vm.evaluateAutoLock()
-                Lifecycle.Event.ON_STOP -> vm.recordActivityIfUnlocked()
+                Lifecycle.Event.ON_RESUME -> {
+                    hasNotificationPermission = ReminderWorker.hasNotificationPermission(context)
+                    vm.evaluateAutoLock(isAppLaunch = false)
+                }
+                Lifecycle.Event.ON_STOP -> vm.onAppBackgrounded()
                 else -> Unit
             }
         }
@@ -198,9 +229,7 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
     }
 
     LaunchedEffect(Unit) {
-        vm.messages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
+        vm.messages.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
     CompositionLocalProvider(LocalAppStrings provides s) {
@@ -210,14 +239,26 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                     .fillMaxSize()
                     .background(Navy900),
                 contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = SkyAccent)
-            }
+            ) { CircularProgressIndicator(color = SkyAccent) }
             return@CompositionLocalProvider
         }
 
         if (isLocked) {
-            PinLockScreen(onVerifyPin = vm::unlockWithPin)
+            val allowBio = prefs.biometricEnabled && biometricAvailable
+            PinLockScreen(
+                showBiometricButton = allowBio,
+                onRequestBiometric = {
+                    BiometricHelper.showPrompt(
+                        activity = activity,
+                        title = s.fingerprintPromptTitle,
+                        subtitle = s.fingerprintPromptSubtitle,
+                        negativeButtonText = s.usePinInstead,
+                        onSuccess = vm::unlockAfterAuth,
+                        onError = { /* User falls back to PIN */ }
+                    )
+                },
+                onVerifyPin = vm::unlockWithPin
+            )
             return@CompositionLocalProvider
         }
 
@@ -283,7 +324,6 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
             if (uri != null) pendingRestoreUri = uri
         }
 
-        // Back button handling
         BackHandler(enabled = drawerState.isOpen) {
             scope.launch { drawerState.close() }
         }
@@ -308,7 +348,6 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        // Drawer Header
                         Surface(color = Navy900, modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier
@@ -345,12 +384,8 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                                 },
                                 selected = selected,
                                 onClick = {
-                                    if (dest == AppDestination.NEW_BILL) {
-                                        newBillInitialDate = DateUtils.todayEpochDay()
-                                    }
-                                    if (dest != AppDestination.CUSTOMER_HISTORY) {
-                                        selectedCustomerId = null
-                                    }
+                                    if (dest == AppDestination.NEW_BILL) newBillInitialDate = DateUtils.todayEpochDay()
+                                    if (dest != AppDestination.CUSTOMER_HISTORY) selectedCustomerId = null
                                     currentDest = dest
                                     scope.launch { drawerState.close() }
                                 },
@@ -388,9 +423,7 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                             IconButton(
                                 onClick = { scope.launch { drawerState.open() } },
                                 modifier = Modifier.testTag("open_drawer_btn")
-                            ) {
-                                Icon(Icons.Rounded.Menu, contentDescription = "Menu")
-                            }
+                            ) { Icon(Icons.Rounded.Menu, contentDescription = "Menu") }
                         },
                         actions = {
                             Surface(
@@ -416,9 +449,7 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                                 IconButton(
                                     onClick = vm::lockAppNow,
                                     modifier = Modifier.testTag("top_lock_btn")
-                                ) {
-                                    Icon(Icons.Rounded.Lock, contentDescription = s.lockNowBtn, tint = SkyAccent)
-                                }
+                                ) { Icon(Icons.Rounded.Lock, contentDescription = s.lockNowBtn, tint = SkyAccent) }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -451,9 +482,7 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = {
-                                        if (dest == AppDestination.NEW_BILL) {
-                                            newBillInitialDate = DateUtils.todayEpochDay()
-                                        }
+                                        if (dest == AppDestination.NEW_BILL) newBillInitialDate = DateUtils.todayEpochDay()
                                         currentDest = dest
                                     },
                                     icon = { Icon(icon, contentDescription = label) },
@@ -467,7 +496,6 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                                 )
                             }
                         }
-                        // Mandatory Permanent Footer on EVERY Screen
                         DeveloperFooter()
                     }
                 }
@@ -488,6 +516,11 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                             onHandoverClick = { currentDest = AppDestination.OFFICE_HANDOVER },
                             onPdfReportsClick = { currentDest = AppDestination.PDF_REPORTS },
                             onOpenMonthlyReport = { currentDest = AppDestination.MONTHLY_REPORT },
+                            onOpenAllBills = { currentDest = AppDestination.ALL_BILLS },
+                            onOpenCustomers = { currentDest = AppDestination.CUSTOMER_HISTORY },
+                            onCustomerClick = navigateToCustomer,
+                            onEditBill = { editingBill = it },
+                            onDeleteBill = { deletingBill = it },
                             onDayClick = { viewingDayEpoch = it }
                         )
 
@@ -495,13 +528,16 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                             initialDateEpochDay = newBillInitialDate,
                             onLookupCustomer = vm::findLatestCustomer,
                             onCheckDuplicate = vm::checkDuplicateInMonth,
-                            onSaveBill = { rawId, name, addr, amountMinor, epochDay, isDup, onDone ->
+                            onSaveBill = { rawId, name, addr, prevMinor, currMinor, prevPaid, epochDay, timeMillis, isDup, onDone ->
                                 vm.saveNewBill(
                                     rawCustomerId = rawId,
                                     customerName = name,
                                     address = addr,
-                                    amountMinor = amountMinor,
+                                    previousAmountMinor = prevMinor,
+                                    amountMinor = currMinor,
+                                    previousPaymentPaid = prevPaid,
                                     epochDay = epochDay,
+                                    collectionTimeMillis = timeMillis,
                                     isDuplicate = isDup,
                                     successMsg = s.billSavedMsg,
                                     onDone = onDone
@@ -607,15 +643,20 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                                     targetUri = null,
                                     successMsg = s.exportSuccess,
                                     errorMsg = s.exportError
-                                ) { file ->
-                                    vm.shareFile(file, "text/csv", s.shareExcelBtn)
-                                }
+                                ) { file -> vm.shareFile(file, "text/csv", s.shareExcelBtn) }
                             }
                         )
 
                         AppDestination.SETTINGS -> SettingsScreen(
                             prefs = prefs,
                             auditLogs = auditLogs,
+                            biometricAvailable = biometricAvailable,
+                            hasNotificationPermission = hasNotificationPermission,
+                            onRequestNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
                             onLanguageChange = vm::setLanguage,
                             onSetPin = { pin ->
                                 vm.setPin(pin) {
@@ -623,8 +664,13 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                                 }
                             },
                             onSetPinEnabled = vm::setPinEnabled,
+                            onSetAutoLockMinutes = vm::setAutoLockMinutes,
+                            onSetLockOnBackground = vm::setLockOnBackground,
+                            onSetBiometricEnabled = vm::setBiometricEnabled,
                             onRemovePin = vm::removePin,
                             onLockNow = vm::lockAppNow,
+                            onSetRemindersEnabled = vm::setRemindersEnabled,
+                            onSetReminderTime = vm::setReminderTime,
                             onSaveBackup = {
                                 pendingExport = PendingExportAction.BackupJson
                                 backupCreateLauncher.launch("bill_collect_backup_${DateUtils.formatDateIso(DateUtils.todayEpochDay())}.json")
@@ -643,7 +689,6 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
             }
         }
 
-        // Day Bills Modal
         viewingDayEpoch?.let { epochDay ->
             val dayBills = allBills.filter { it.collectionDateEpochDay == epochDay }
             DayBillsDialog(
@@ -654,30 +699,29 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                     newBillInitialDate = epochDay
                     currentDest = AppDestination.NEW_BILL
                 },
-                onEditBill = { bill ->
-                    editingBill = bill
-                },
-                onDeleteBill = { bill ->
-                    deletingBill = bill
-                },
+                onEditBill = { bill -> editingBill = bill },
+                onDeleteBill = { bill -> deletingBill = bill },
                 onCustomerClick = navigateToCustomer,
                 onDismiss = { viewingDayEpoch = null }
             )
         }
 
-        // Edit Bill Modal
         editingBill?.let { existing ->
             EditBillDialog(
                 existingBill = existing,
                 onLookupCustomer = vm::findLatestCustomer,
-                onSaveEdit = { rawId, name, addr, amountMinor, epochDay ->
+                onSaveEdit = { rawId, name, addr, prevMinor, currMinor, prevPaid, epochDay, timeMillis, handedOver ->
                     vm.updateBill(
                         existing = existing,
                         rawCustomerId = rawId,
                         customerName = name,
                         address = addr,
-                        amountMinor = amountMinor,
+                        previousAmountMinor = prevMinor,
+                        amountMinor = currMinor,
+                        previousPaymentPaid = prevPaid,
                         epochDay = epochDay,
+                        collectionTimeMillis = timeMillis,
+                        isHandedOver = handedOver,
                         successMsg = s.billUpdatedMsg,
                         onDone = { editingBill = null }
                     )
@@ -686,7 +730,6 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
             )
         }
 
-        // Exact Delete Confirmation Dialog
         deletingBill?.let { bill ->
             ConfirmDeleteDialog(
                 title = s.deleteConfirmTitle,
@@ -700,7 +743,6 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
             )
         }
 
-        // Restore Confirmation Dialog
         pendingRestoreUri?.let { uri ->
             AlertDialog(
                 onDismissRequest = { pendingRestoreUri = null },
@@ -713,9 +755,7 @@ fun BillCollectApp(vm: BillViewModel = viewModel()) {
                             vm.restoreFromUri(uri, s.restoreSuccessMsg, s.exportError)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White)
-                    ) {
-                        Text(s.confirm, fontWeight = FontWeight.Bold)
-                    }
+                    ) { Text(s.confirm, fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingRestoreUri = null }) { Text(s.cancel) }
