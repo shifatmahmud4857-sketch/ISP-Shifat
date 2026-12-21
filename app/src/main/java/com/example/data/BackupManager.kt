@@ -11,10 +11,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 data class BillBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val appName: String = "Bill Collect",
     val exportedAtMillis: Long = System.currentTimeMillis(),
-    val bills: List<BillRecordEntity> = emptyList()
+    val bills: List<BillRecordEntity> = emptyList(),
+    val auditLogs: List<AuditLogEntity> = emptyList()
 )
 
 class BackupManager(private val context: Context) {
@@ -60,10 +61,10 @@ class BackupManager(private val context: Context) {
         }
     }
 
-    fun shareBackupFile(file: File, chooserTitle: String) {
+    fun shareFile(file: File, mimeType: String, chooserTitle: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

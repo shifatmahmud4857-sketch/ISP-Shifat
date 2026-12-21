@@ -16,8 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,11 +60,12 @@ import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusPaid
+import com.example.ui.theme.StatusPartial
 import java.util.Calendar
 import java.util.TimeZone
 
 /**
- * Mandatory permanent footer displayed at the bottom of the app with exact required text:
+ * Mandatory permanent footer displayed on every screen with exact text:
  * Developer By
  * Shifat Mahmud
  * Contact: 01859214857
@@ -72,7 +76,7 @@ fun DeveloperFooter(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .background(Navy900)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -80,9 +84,8 @@ fun DeveloperFooter(modifier: Modifier = Modifier) {
             text = "Developer By",
             color = Color.White.copy(alpha = 0.78f),
             fontFamily = PlusJakartaFontFamily,
-            fontWeight = FontWeight.Normal,
-            fontSize = 9.sp,
-            lineHeight = 11.sp,
+            fontSize = 8.5.sp,
+            lineHeight = 10.sp,
             textAlign = TextAlign.Center
         )
         Text(
@@ -90,18 +93,17 @@ fun DeveloperFooter(modifier: Modifier = Modifier) {
             color = Color.White,
             fontFamily = PlusJakartaFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            textAlign = TextAlign.Center,
-            letterSpacing = 0.2.sp
+            fontSize = 11.sp,
+            lineHeight = 13.5.sp,
+            textAlign = TextAlign.Center
         )
         Text(
             text = "Contact: 01859214857",
             color = SkyAccent,
             fontFamily = PlusJakartaFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.sp,
-            lineHeight = 13.sp,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
             textAlign = TextAlign.Center
         )
     }
@@ -113,7 +115,8 @@ fun BillRecordCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    showDate: Boolean = true
+    showDate: Boolean = true,
+    onCustomerClick: (() -> Unit)? = null
 ) {
     val s = LocalAppStrings.current
     Surface(
@@ -122,100 +125,159 @@ fun BillRecordCard(
             .testTag("bill_card_${bill.id}"),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (bill.isDuplicate) StatusPartial.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline
+        )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(RoyalBlue.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = bill.customerName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B",
-                    color = RoyalBlue,
-                    fontFamily = PlusJakartaFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = bill.customerName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (onCustomerClick != null) Modifier.clickable { onCustomerClick() } else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Surface(
-                        color = SkyAccent.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = bill.customerId,
+                        Surface(
                             color = Navy900,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
-                    }
-                    if (showDate) {
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = bill.customerId,
+                                color = Color.White,
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                         Text(
-                            text = DateUtils.formatDate(bill.collectionDateEpochDay, s.language),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = bill.customerName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (bill.isDuplicate) {
+                            Surface(
+                                color = StatusPartial.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = s.duplicateBadge,
+                                    color = StatusPartial,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = RoyalBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = bill.address,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = DateUtils.formatMoney(bill.amountMinor, s.language),
-                    fontFamily = PlusJakartaFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = StatusPaid,
-                    maxLines = 1
-                )
-                Row {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.testTag("bill_edit_btn_${bill.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = s.edit,
-                            tint = RoyalBlue,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("bill_delete_btn_${bill.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = s.delete,
-                            tint = StatusOverdue,
-                            modifier = Modifier.size(18.dp)
-                        )
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = DateUtils.formatMoney(bill.amountMinor, s.language),
+                        fontFamily = PlusJakartaFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                        color = StatusPaid,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    Row {
+                        IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_bill_${bill.id}")) {
+                            Icon(Icons.Rounded.Edit, contentDescription = s.edit, tint = RoyalBlue, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_bill_${bill.id}")) {
+                            Icon(Icons.Rounded.Delete, contentDescription = s.delete, tint = StatusOverdue, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (showDate) {
+                        "${DateUtils.formatDate(bill.collectionDateEpochDay, s.language)} • ${DateUtils.formatTimeOnly(bill.createdAtMillis, s.language)}"
+                    } else {
+                        DateUtils.formatTimeOnly(bill.createdAtMillis, s.language)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HandoverStatusBadge(isHandedOver = bill.isHandedOver)
+            }
+        }
+    }
+}
+
+@Composable
+fun HandoverStatusBadge(isHandedOver: Boolean, modifier: Modifier = Modifier) {
+    val s = LocalAppStrings.current
+    val bg = if (isHandedOver) StatusPaid.copy(alpha = 0.14f) else StatusPartial.copy(alpha = 0.14f)
+    val fg = if (isHandedOver) StatusPaid else StatusPartial
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (isHandedOver) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = if (isHandedOver) s.handedOverStatus else s.pendingStatus,
+                color = fg,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }
@@ -232,41 +294,25 @@ fun EmptyStateView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 24.dp, vertical = 30.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(62.dp)
                 .clip(CircleShape)
-                .background(SkyAccent.copy(alpha = 0.16f)),
+                .background(SkyAccent.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = RoyalBlue,
-                modifier = Modifier.size(32.dp)
-            )
+            Icon(icon, contentDescription = title, tint = RoyalBlue, modifier = Modifier.size(30.dp))
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(4.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Button(
                 onClick = onAction,
                 colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White),
@@ -302,7 +348,7 @@ fun ConfirmDeleteDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(s.cancel) }
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("cancel_delete_btn")) { Text(s.cancel) }
         }
     )
 }
@@ -332,11 +378,7 @@ fun DateSelectorField(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = DateUtils.formatDate(selectedEpochDay, s.language),
@@ -345,11 +387,7 @@ fun DateSelectorField(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.CalendarMonth,
-                contentDescription = label,
-                tint = RoyalBlue
-            )
+            Icon(Icons.Rounded.CalendarMonth, contentDescription = label, tint = RoyalBlue)
         }
     }
 
@@ -369,9 +407,7 @@ fun DateSelectorField(
                     onClick = {
                         val ms = state.selectedDateMillis
                         if (ms != null) {
-                            val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                                timeInMillis = ms
-                            }
+                            val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }
                             onDateSelected(
                                 DateUtils.ymdToEpochDay(
                                     utc.get(Calendar.YEAR),
@@ -384,9 +420,7 @@ fun DateSelectorField(
                     }
                 ) { Text(s.confirm) }
             },
-            dismissButton = {
-                TextButton(onClick = { showPicker = false }) { Text(s.cancel) }
-            }
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text(s.cancel) } }
         ) {
             DatePicker(state = state)
         }

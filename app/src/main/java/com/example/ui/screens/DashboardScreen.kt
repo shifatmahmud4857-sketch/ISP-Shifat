@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,324 +17,411 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
-import com.example.data.AppLanguage
 import com.example.data.DashboardState
 import com.example.data.DateUtils
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.theme.Navy700
 import com.example.ui.theme.Navy800
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyAccent
+import com.example.ui.theme.StatusInfo
 import com.example.ui.theme.StatusPaid
+import com.example.ui.theme.StatusPartial
 
 @Composable
 fun DashboardScreen(
     state: DashboardState,
-    onToggleLanguage: () -> Unit,
-    onOpenBackup: () -> Unit,
-    onCollectBill: () -> Unit,
-    onOpenMonthlyTab: () -> Unit,
+    onNewBillClick: () -> Unit,
+    onHandoverClick: () -> Unit,
+    onPdfReportsClick: () -> Unit,
+    onOpenMonthlyReport: () -> Unit,
     onDayClick: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = LocalAppStrings.current
-    val monthLabel = DateUtils.formatMonthLabel(state.currentYearMonth, s.language)
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("dashboard_screen"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Dark Blue Hero Header with App Logo, Language Toggle, Backup Icon & Headline Totals
+        // Hero Header Banner
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(listOf(Navy900, Navy800, Navy700)))
-                    .padding(18.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Navy900, Navy800, RoyalBlue)))
+                        .padding(18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.bill_collect_icon),
-                                contentDescription = s.appName,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                            Text(
+                                text = DateUtils.formatDate(state.todayEpochDay, s.language),
+                                color = SkyAccent,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
-                            Column {
-                                Text(
-                                    text = s.appName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = monthLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SkyAccent,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
-                                onClick = onToggleLanguage,
                                 color = Color.White.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.testTag("lang_toggle_btn")
+                                shape = RoundedCornerShape(20.dp)
                             ) {
                                 Text(
-                                    text = if (s.language == AppLanguage.BN) "EN" else "বাং",
+                                    text = DateUtils.formatMonthLabel(state.currentYearMonth, s.language),
                                     color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onOpenBackup,
-                                modifier = Modifier.testTag("open_backup_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Backup,
-                                    contentDescription = s.backupRestoreTitle,
-                                    tint = SkyAccent,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HeroAmountTile(
-                            label = s.todayTotal,
-                            amount = DateUtils.formatMoney(state.todayTotalMinor, s.language),
-                            accent = SkyAccent,
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = s.dashTodayTotal,
+                            color = Color.White.copy(alpha = 0.82f),
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                        HeroAmountTile(
-                            label = s.monthTotal,
-                            amount = DateUtils.formatMoney(state.monthTotalMinor, s.language),
-                            accent = Color(0xFF6EE7B7),
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = DateUtils.formatMoney(state.todayTotalMinor, s.language, true),
+                            color = Color.White,
+                            fontFamily = PlusJakartaFontFamily,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onNewBillClick,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SkyAccent,
+                                    contentColor = Navy900
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("dash_new_bill_btn")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(s.navNewBill, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onHandoverClick,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("dash_handover_btn")
+                            ) {
+                                Icon(Icons.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(s.navHandover, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Two KPI Count Cards
+        // 8 Mandatory Dashboard KPI Cards (4 rows × 2 columns)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CountKpiCard(
-                    title = s.todayCount,
-                    value = "${DateUtils.formatNumber(state.todayBillCount, s.language)}",
-                    unit = s.customersUnit,
-                    icon = Icons.Rounded.Group,
-                    accent = RoyalBlue,
-                    modifier = Modifier.weight(1f)
-                )
-                CountKpiCard(
-                    title = s.monthCount,
-                    value = "${DateUtils.formatNumber(state.monthBillCount, s.language)}",
-                    unit = s.billsUnit,
-                    icon = Icons.Rounded.ReceiptLong,
-                    accent = StatusPaid,
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.Today,
+                        accent = RoyalBlue,
+                        label = s.dashTodayTotal,
+                        value = DateUtils.formatMoney(state.todayTotalMinor, s.language),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.CalendarMonth,
+                        accent = Navy800,
+                        label = s.dashMonthTotal,
+                        value = DateUtils.formatMoney(state.monthTotalMinor, s.language),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.Groups,
+                        accent = StatusInfo,
+                        label = s.dashTodayCustomers,
+                        value = "${DateUtils.formatNumber(state.todayCustomerCount, s.language)} ${s.customersUnit}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.ReceiptLong,
+                        accent = RoyalBlue,
+                        label = s.dashMonthBills,
+                        value = "${DateUtils.formatNumber(state.monthBillCount, s.language)} ${s.billsUnit}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.CheckCircle,
+                        accent = StatusPaid,
+                        label = s.dashTodayHandedOver,
+                        value = DateUtils.formatMoney(state.todayHandedOverMinor, s.language),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onHandoverClick() }
+                    )
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.Schedule,
+                        accent = StatusPartial,
+                        label = s.dashTodayPending,
+                        value = DateUtils.formatMoney(state.todayPendingMinor, s.language),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onHandoverClick() }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        accent = Navy900,
+                        label = s.dashTodayBillCount,
+                        value = "${DateUtils.formatNumber(state.todayBillCount, s.language)} ${s.billsUnit}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DashboardKpiCard(
+                        icon = Icons.Rounded.TrendingUp,
+                        accent = StatusPaid,
+                        label = s.dashMonthlyTotal,
+                        value = DateUtils.formatMoney(state.currentMonthReport.totalMinor, s.language),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenMonthlyReport() }
+                    )
+                }
             }
         }
 
-        // Primary Action CTA: Collect New Bill
+        // Quick PDF Report shortcut
         item {
-            Button(
-                onClick = onCollectBill,
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White),
+            OutlinedButton(
+                onClick = onPdfReportsClick,
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, RoyalBlue.copy(alpha = 0.4f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("dashboard_collect_bill_btn")
+                    .height(48.dp)
+                    .testTag("dash_pdf_btn")
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = RoyalBlue)
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = s.collectBillBtn,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(s.menuPdfReports, fontWeight = FontWeight.Bold, color = RoyalBlue)
             }
         }
 
-        // Full Month Daily Serial List Header
+        // Current Month Serial Breakdown header
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = s.monthSummaryTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                TextButton(onClick = onOpenMonthlyTab) {
-                    Text(s.viewAll, color = RoyalBlue, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = s.monthSummaryTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onOpenMonthlyReport) {
+                    Text(s.viewAll, fontWeight = FontWeight.Bold, color = RoyalBlue)
                 }
             }
         }
 
-        // Serial Daily Rows for the Entire Current Month (1..last day)
+        // Serial day list for current month
         items(state.currentMonthReport.days, key = { it.epochDay }) { row ->
             val isToday = row.epochDay == state.todayEpochDay
-            val hasCollection = row.totalMinor > 0L
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onDayClick(row.epochDay) },
-                color = if (isToday) Color(0xFFE0F2FE) else MaterialTheme.colorScheme.surface,
+                onClick = { onDayClick(row.epochDay) },
+                color = if (isToday) SkyAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     width = if (isToday) 1.5.dp else 1.dp,
-                    color = if (isToday) SkyAccent else MaterialTheme.colorScheme.outline
-                )
+                    color = if (isToday) RoyalBlue else MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = "${DateUtils.formatNumber(row.dayOfMonth, s.language)}.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isToday) Navy900 else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(28.dp)
-                        )
-                        Text(
-                            text = DateUtils.formatDayMonth(row.epochDay, s.language),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isToday || hasCollection) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isToday) Navy900 else MaterialTheme.colorScheme.onSurface
-                        )
-                        if (isToday) {
-                            Surface(color = RoyalBlue, shape = RoundedCornerShape(6.dp)) {
+                        Surface(
+                            color = if (isToday) RoyalBlue else Navy900.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = DateUtils.formatNumber(row.dayOfMonth, s.language),
+                                color = if (isToday) Color.White else Navy900,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = s.todayBadge,
-                                    color = Color.White,
+                                    text = DateUtils.formatDayMonth(row.epochDay, s.language),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (isToday) {
+                                    Surface(
+                                        color = RoyalBlue,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = s.todayBadge,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (row.billCount > 0) {
+                                Text(
+                                    text = "${DateUtils.formatNumber(row.customerCount, s.language)} ${s.customersUnit} • ${DateUtils.formatNumber(row.billCount, s.language)} ${s.billsUnit}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                    Text(
-                        text = DateUtils.formatMoney(row.totalMinor, s.language, withUnit = true),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (hasCollection) FontWeight.Bold else FontWeight.Normal,
-                        color = if (hasCollection) StatusPaid else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = DateUtils.formatMoney(row.totalMinor, s.language, true),
+                            fontWeight = FontWeight.Bold,
+                            color = if (row.totalMinor > 0L) StatusPaid else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.5.sp
+                        )
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // Big Month Total Summary Footer Card at End of List
+        // Large Month Total Summary Card at Bottom
         item {
-            Spacer(Modifier.height(2.dp))
-            Box(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(Navy900, Navy700)))
-                    .padding(18.dp)
+                    .padding(top = 4.dp, bottom = 6.dp),
+                color = Navy900,
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column {
+                        Text(
+                            text = s.dashMonthlyTotal,
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            text = "${DateUtils.formatNumber(state.currentMonthReport.totalBills, s.language)} ${s.billsUnit} • ${DateUtils.formatNumber(state.currentMonthReport.uniqueCustomers, s.language)} ${s.customersUnit}",
+                            color = SkyAccent,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Text(
-                        text = "${s.monthlyTotalLabel} ($monthLabel)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SkyAccent
-                    )
-                    Text(
-                        text = DateUtils.formatMoney(state.currentMonthReport.totalMinor, s.language, withUnit = true),
+                        text = DateUtils.formatMoney(state.currentMonthReport.totalMinor, s.language, true),
+                        color = Color.White,
                         fontFamily = PlusJakartaFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "${s.totalBillsPrefix}: ${DateUtils.formatNumber(state.currentMonthReport.totalBills, s.language)} ${s.billsUnit}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.85f)
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
@@ -344,87 +430,50 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun HeroAmountTile(
-    label: String,
-    amount: String,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        color = Color.White.copy(alpha = 0.11f),
-        shape = RoundedCornerShape(14.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.82f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = amount,
-                fontFamily = PlusJakartaFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun CountKpiCard(
-    title: String,
-    value: String,
-    unit: String,
+private fun DashboardKpiCard(
     icon: ImageVector,
     accent: Color,
+    label: String,
+    value: String,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.12f)),
+                    .size(34.dp)
+                    .background(accent.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(19.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = "$value $unit",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = value,
+                fontFamily = PlusJakartaFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.5.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 14.sp
+            )
         }
     }
 }

@@ -10,7 +10,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Exact currency (poisha Long) & API 24 compatible date utilities for Bill Collect.
+ * Exact currency (poisha Long) & Bangladeshi format date utilities (API 24+ safe).
  */
 object DateUtils {
     private const val MS_PER_DAY = 86_400_000L
@@ -28,9 +28,7 @@ object DateUtils {
     fun toBanglaDigits(input: String): String {
         val sb = StringBuilder(input.length)
         for (ch in input) {
-            sb.append(
-                if (ch in '0'..'9') ('০'.code + (ch - '0')).toChar() else ch
-            )
+            sb.append(if (ch in '0'..'9') ('০'.code + (ch - '0')).toChar() else ch)
         }
         return sb.toString()
     }
@@ -40,17 +38,11 @@ object DateUtils {
         return if (language == AppLanguage.BN) toBanglaDigits(s) else s
     }
 
-    /**
-     * Parses user-entered decimal text into exact poisha (minor units = BDT * 100).
-     * Rejects non-positive, invalid, or overflowing values cleanly.
-     */
     fun parseAmountToMinor(raw: String): Long? {
         val normalized = raw
             .trim()
             .replace(",", "")
-            .map { ch ->
-                if (ch in '০'..'৯') ('0'.code + (ch - '০')).toChar() else ch
-            }
+            .map { ch -> if (ch in '০'..'৯') ('0'.code + (ch - '০')).toChar() else ch }
             .joinToString("")
         if (normalized.isBlank()) return null
         return try {
@@ -66,11 +58,7 @@ object DateUtils {
     fun formatMinorPlain(amountMinor: Long): String {
         val whole = amountMinor / 100
         val frac = kotlin.math.abs(amountMinor % 100)
-        return if (frac == 0L) {
-            whole.toString()
-        } else {
-            String.format(Locale.US, "%d.%02d", whole, frac)
-        }
+        return if (frac == 0L) whole.toString() else String.format(Locale.US, "%d.%02d", whole, frac)
     }
 
     fun formatMoney(amountMinor: Long, language: AppLanguage, withUnit: Boolean = false): String {
@@ -85,6 +73,14 @@ object DateUtils {
         } else {
             "৳$localized"
         }
+    }
+
+    fun formatMoneyPdf(amountMinor: Long): String {
+        val whole = amountMinor / 100
+        val frac = kotlin.math.abs(amountMinor % 100)
+        val nf = NumberFormat.getNumberInstance(Locale.US)
+        val wholeStr = nf.format(whole)
+        return if (frac == 0L) "Tk $wholeStr" else String.format(Locale.US, "Tk %s.%02d", wholeStr, frac)
     }
 
     fun todayEpochDay(): Long {
@@ -148,10 +144,14 @@ object DateUtils {
         return String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
+    fun currentYear(): Int = Calendar.getInstance().get(Calendar.YEAR)
+
     fun epochDayToYearMonth(epochDay: Long): String {
         val (y, m, _) = epochDayToYmd(epochDay)
         return String.format(Locale.US, "%04d-%02d", y, m)
     }
+
+    fun epochDayToYear(epochDay: Long): Int = epochDayToYmd(epochDay).first
 
     fun shiftYearMonth(yearMonth: String, deltaMonths: Int): String {
         val (y, m) = parseYearMonth(yearMonth)
@@ -192,6 +192,11 @@ object DateUtils {
         }
     }
 
+    fun formatMonthNameOnly(month1Based: Int, language: AppLanguage): String {
+        val idx = (month1Based - 1).coerceIn(0, 11)
+        return if (language == AppLanguage.BN) banglaMonths[idx] else englishMonths[idx]
+    }
+
     fun formatDateIso(epochDay: Long): String {
         val (y, m, d) = epochDayToYmd(epochDay)
         return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
@@ -200,6 +205,11 @@ object DateUtils {
     fun formatTimestamp(millis: Long, language: AppLanguage): String {
         val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", locale).format(Date(millis))
+    }
+
+    fun formatTimeOnly(millis: Long, language: AppLanguage): String {
+        val locale = if (language == AppLanguage.BN) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
+        return SimpleDateFormat("hh:mm a", locale).format(Date(millis))
     }
 
     fun buildMonthlyReport(yearMonth: String, allBills: List<BillRecordEntity>): MonthlyReport {
@@ -215,14 +225,42 @@ object DateUtils {
                 dayOfMonth = day,
                 epochDay = epoch,
                 totalMinor = dayList.sumOf { it.amountMinor },
-                billCount = dayList.size
+                billCount = dayList.size,
+                customerCount = dayList.map { it.customerId.uppercase() }.distinct().size
             )
         }
+        val handedOver = monthBills.filter { it.isHandedOver }.sumOf { it.amountMinor }
+        val total = monthBills.sumOf { it.amountMinor }
         return MonthlyReport(
             yearMonth = yearMonth,
             days = rows,
-            totalMinor = monthBills.sumOf { it.amountMinor },
-            totalBills = monthBills.size
+            totalMinor = total,
+            handedOverMinor = handedOver,
+            pendingMinor = total - handedOver,
+            totalBills = monthBills.size,
+            uniqueCustomers = monthBills.map { it.customerId.uppercase() }.distinct().size
+        )
+    }
+
+    fun buildOfficeHandoverSummary(epochDay: Long, allBills: List<BillRecordEntity>): OfficeHandoverSummary {
+        val dayBills = allBills
+            .filter { it.collectionDateEpochDay == epochDay }
+            .sortedBy { it.customerId }
+        val handedList = dayBills.filter { it.isHandedOver }
+        val pendingList = dayBills.filter { !it.isHandedOver }
+        val totalMinor = dayBills.sumOf { it.amountMinor }
+        val handedMinor = handedList.sumOf { it.amountMinor }
+
+        return OfficeHandoverSummary(
+            epochDay = epochDay,
+            totalBills = dayBills.size,
+            handedOverBills = handedList.size,
+            pendingBills = pendingList.size,
+            totalMinor = totalMinor,
+            handedOverMinor = handedMinor,
+            pendingMinor = totalMinor - handedMinor,
+            uniqueCustomers = dayBills.map { it.customerId.uppercase() }.distinct().size,
+            bills = dayBills
         )
     }
 }

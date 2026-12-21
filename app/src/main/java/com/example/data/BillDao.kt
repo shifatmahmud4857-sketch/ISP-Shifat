@@ -16,6 +16,12 @@ interface BillDao {
     @Query("SELECT * FROM bill_records ORDER BY collectionDateEpochDay ASC, id ASC")
     suspend fun getAllBillsOnce(): List<BillRecordEntity>
 
+    @Query("SELECT * FROM bill_records WHERE customerId = :customerId ORDER BY collectionDateEpochDay DESC, createdAtMillis DESC LIMIT 1")
+    suspend fun findLatestByCustomerId(customerId: String): BillRecordEntity?
+
+    @Query("SELECT COUNT(*) FROM bill_records WHERE customerId = :customerId AND yearMonth = :yearMonth")
+    suspend fun countBillsForCustomerInMonth(customerId: String, yearMonth: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBill(bill: BillRecordEntity): Long
 
@@ -28,6 +34,27 @@ interface BillDao {
     @Delete
     suspend fun deleteBill(bill: BillRecordEntity)
 
+    @Query("UPDATE bill_records SET isHandedOver = :handedOver, handedOverAtMillis = :timestamp WHERE id = :id")
+    suspend fun updateHandoverStatus(id: Long, handedOver: Boolean, timestamp: Long)
+
     @Query("DELETE FROM bill_records")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface AuditLogDao {
+    @Query("SELECT * FROM audit_logs ORDER BY changedAtMillis DESC, id DESC")
+    fun observeAllLogs(): Flow<List<AuditLogEntity>>
+
+    @Query("SELECT * FROM audit_logs ORDER BY changedAtMillis ASC, id ASC")
+    suspend fun getAllLogsOnce(): List<AuditLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: AuditLogEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(logs: List<AuditLogEntity>)
+
+    @Query("DELETE FROM audit_logs")
     suspend fun deleteAll()
 }

@@ -1,0 +1,323 @@
+package com.example.data
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+object ReportExporter {
+    private const val PAGE_WIDTH = 595 // A4 width in pt
+    private const val PAGE_HEIGHT = 842 // A4 height in pt
+    private const val MARGIN_H = 28f
+    private const val FOOTER_LINE = "Developer By Shifat Mahmud  |  Contact: 01859214857"
+
+    private fun reportsDir(context: Context): File =
+        File(context.cacheDir, "reports").apply { if (!exists()) mkdirs() }
+
+    suspend fun exportBillsPdf(
+        context: Context,
+        title: String,
+        periodLabel: String,
+        bills: List<BillRecordEntity>,
+        fileNamePrefix: String,
+        targetUri: Uri? = null
+    ): Result<File?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val totalMinor = bills.sumOf { it.amountMinor }
+            val handedMinor = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
+            val pendingMinor = totalMinor - handedMinor
+            val uniqueCustomers = bills.map { it.customerId.uppercase() }.distinct().size
+
+            val summaryItems = listOf(
+                "Customers / Bills" to "$uniqueCustomers / ${bills.size}",
+                "Total Collection" to DateUtils.formatMoneyPdf(totalMinor),
+                "Office Handed Over" to DateUtils.formatMoneyPdf(handedMinor),
+                "Remaining Pending" to DateUtils.formatMoneyPdf(pendingMinor)
+            )
+            val headers = listOf("ID", "Customer Name", "Address", "Date", "Amount", "Handover")
+            val weights = listOf(1.0f, 1.9f, 1.8f, 1.1f, 1.1f, 1.0f)
+            val rows = bills.sortedWith(compareBy({ it.collectionDateEpochDay }, { it.customerId })).map { bill ->
+                listOf(
+                    bill.customerId + if (bill.isDuplicate) "*" else "",
+                    bill.customerName,
+                    bill.address,
+                    DateUtils.formatDateIso(bill.collectionDateEpochDay),
+                    DateUtils.formatMoneyPdf(bill.amountMinor),
+                    if (bill.isHandedOver) "Handed Over" else "Pending"
+                )
+            }
+            writePdfDocument(
+                context = context,
+                title = title,
+                subtitle = periodLabel,
+                summaryItems = summaryItems,
+                headers = headers,
+                weights = weights,
+                rows = rows,
+                fileNamePrefix = fileNamePrefix,
+                targetUri = targetUri
+            )
+        }
+    }
+
+    suspend fun exportMonthlySummaryPdf(
+        context: Context,
+        report: MonthlyReport,
+        fileNamePrefix: String,
+        targetUri: Uri? = null
+    ): Result<File?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val monthLabel = DateUtils.formatMonthLabel(report.yearMonth, AppLanguage.EN)
+            val summaryItems = listOf(
+                "Customers / Bills" to "${report.uniqueCustomers} / ${report.totalBills}",
+                "Total Collection" to DateUtils.formatMoneyPdf(report.totalMinor),
+                "Office Handed Over" to DateUtils.formatMoneyPdf(report.handedOverMinor),
+                "Remaining Pending" to DateUtils.formatMoneyPdf(report.pendingMinor)
+            )
+            val headers = listOf("#", "Date", "Customers", "Bills", "Collection")
+            val weights = listOf(0.6f, 2.2f, 1.1f, 0.9f, 1.6f)
+            val rows = report.days.map { row ->
+                listOf(
+                    row.dayOfMonth.toString(),
+                    DateUtils.formatDate(row.epochDay, AppLanguage.EN),
+                    row.customerCount.toString(),
+                    row.billCount.toString(),
+                    DateUtils.formatMoneyPdf(row.totalMinor)
+                )
+            }
+            writePdfDocument(
+                context = context,
+                title = "Bill Collect - Monthly Report",
+                subtitle = monthLabel,
+                summaryItems = summaryItems,
+                headers = headers,
+                weights = weights,
+                rows = rows,
+                fileNamePrefix = fileNamePrefix,
+                targetUri = targetUri
+            )
+        }
+    }
+
+    private fun writePdfDocument(
+        context: Context,
+        title: String,
+        subtitle: String,
+        summaryItems: List<Pair<String, String>>,
+        headers: List<String>,
+        weights: List<Float>,
+        rows: List<List<String>>,
+        fileNamePrefix: String,
+        targetUri: Uri?
+    ): File? {
+        val document = PdfDocument()
+        val contentWidth = PAGE_WIDTH - (MARGIN_H * 2)
+
+        val navyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B1F3A") }
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2563EB") }
+        val whiteBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 16f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val whiteSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#BAE6FD")
+            textSize = 9.5f
+        }
+        val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EFF6FF") }
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#BFDBFE")
+            style = Paint.Style.STROKE
+            strokeWidth = 0.8f
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#475569")
+            textSize = 8f
+        }
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0B1F3A")
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val tableHeaderBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#132E54") }
+        val tableHeaderTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 8.2f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val zebraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F8FAFC") }
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A")
+            textSize = 7.8f
+        }
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            strokeWidth = 0.5f
+        }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0B1F3A")
+            textSize = 8.2f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        val totalWeight = weights.sum().coerceAtLeast(1f)
+        val colWidths = weights.map { (it / totalWeight) * contentWidth }
+
+        fun drawHeader(canvas: android.graphics.Canvas, pageNum: Int): Float {
+            canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 72f, navyPaint)
+            canvas.drawRect(0f, 68f, PAGE_WIDTH.toFloat(), 72f, accentPaint)
+            canvas.drawText(title, MARGIN_H, 29f, whiteBold)
+            canvas.drawText(subtitle, MARGIN_H, 48f, whiteSub)
+            val rightTop = "Page $pageNum"
+            canvas.drawText(rightTop, PAGE_WIDTH - MARGIN_H - whiteSub.measureText(rightTop), 29f, whiteSub)
+            val genText = "Generated: ${DateUtils.formatDate(DateUtils.todayEpochDay(), AppLanguage.EN)}"
+            canvas.drawText(genText, PAGE_WIDTH - MARGIN_H - whiteSub.measureText(genText), 48f, whiteSub)
+            return 86f
+        }
+
+        fun drawFooter(canvas: android.graphics.Canvas) {
+            val fy = PAGE_HEIGHT - 34f
+            canvas.drawLine(MARGIN_H, fy, PAGE_WIDTH - MARGIN_H, fy, linePaint)
+            canvas.drawText(FOOTER_LINE, PAGE_WIDTH / 2f, fy + 16f, footerPaint)
+        }
+
+        fun drawTableHeader(canvas: android.graphics.Canvas, y: Float): Float {
+            canvas.drawRect(MARGIN_H, y, MARGIN_H + contentWidth, y + 21f, tableHeaderBg)
+            var x = MARGIN_H
+            headers.forEachIndexed { idx, h ->
+                canvas.drawText(truncate(h, colWidths[idx] - 6f, tableHeaderTxt), x + 3f, y + 13.5f, tableHeaderTxt)
+                x += colWidths[idx]
+            }
+            return y + 21f
+        }
+
+        var pageNum = 1
+        var page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+        var canvas = page.canvas
+        var y = drawHeader(canvas, pageNum)
+
+        val gap = 7f
+        val cardW = (contentWidth - gap * (summaryItems.size - 1)) / summaryItems.size
+        summaryItems.forEachIndexed { i, (k, v) ->
+            val left = MARGIN_H + i * (cardW + gap)
+            canvas.drawRoundRect(RectF(left, y, left + cardW, y + 42f), 6f, 6f, cardBg)
+            canvas.drawRoundRect(RectF(left, y, left + cardW, y + 42f), 6f, 6f, cardStroke)
+            canvas.drawText(truncate(k, cardW - 10f, labelPaint), left + 6f, y + 15f, labelPaint)
+            canvas.drawText(truncate(v, cardW - 10f, valPaint), left + 6f, y + 32f, valPaint)
+        }
+        y += 54f
+        y = drawTableHeader(canvas, y)
+
+        val maxY = PAGE_HEIGHT - 48f
+        val rowH = 18f
+        if (rows.isEmpty()) {
+            canvas.drawText("No records found for this period.", MARGIN_H + 8f, y + 15f, cellPaint)
+        } else {
+            rows.forEachIndexed { rIdx, row ->
+                if (y + rowH > maxY) {
+                    drawFooter(canvas)
+                    document.finishPage(page)
+                    pageNum++
+                    page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
+                    canvas = page.canvas
+                    y = drawHeader(canvas, pageNum)
+                    y = drawTableHeader(canvas, y)
+                }
+                if (rIdx % 2 == 1) {
+                    canvas.drawRect(MARGIN_H, y, MARGIN_H + contentWidth, y + rowH, zebraPaint)
+                }
+                var x = MARGIN_H
+                row.forEachIndexed { cIdx, cell ->
+                    if (cIdx < colWidths.size) {
+                        canvas.drawText(truncate(cell, colWidths[cIdx] - 6f, cellPaint), x + 3f, y + 12f, cellPaint)
+                        x += colWidths[cIdx]
+                    }
+                }
+                y += rowH
+                canvas.drawLine(MARGIN_H, y, MARGIN_H + contentWidth, y, linePaint)
+            }
+        }
+
+        drawFooter(canvas)
+        document.finishPage(page)
+
+        return if (targetUri != null) {
+            context.contentResolver.openOutputStream(targetUri)?.use { out ->
+                document.writeTo(out)
+                out.flush()
+            } ?: error("Cannot write PDF to selected location.")
+            document.close()
+            null
+        } else {
+            val file = File(reportsDir(context), "${fileNamePrefix}_${System.currentTimeMillis()}.pdf")
+            FileOutputStream(file).use { document.writeTo(it) }
+            document.close()
+            file
+        }
+    }
+
+    suspend fun exportBillsCsv(
+        context: Context,
+        title: String,
+        periodLabel: String,
+        bills: List<BillRecordEntity>,
+        fileNamePrefix: String,
+        targetUri: Uri? = null
+    ): Result<File?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val totalMinor = bills.sumOf { it.amountMinor }
+            val handedMinor = bills.filter { it.isHandedOver }.sumOf { it.amountMinor }
+            val pendingMinor = totalMinor - handedMinor
+
+            val sb = StringBuilder()
+            sb.append('\uFEFF') // UTF-8 BOM for proper Bangla display in Excel
+            sb.append(csv(title)).append(',').append(csv(periodLabel)).append('\n')
+            sb.append(csv("Total Bills")).append(',').append(csv(bills.size.toString()))
+                .append(',').append(csv("Total Collection")).append(',').append(csv(DateUtils.formatMinorPlain(totalMinor)))
+                .append(',').append(csv("Handed Over")).append(',').append(csv(DateUtils.formatMinorPlain(handedMinor)))
+                .append(',').append(csv("Pending")).append(',').append(csv(DateUtils.formatMinorPlain(pendingMinor)))
+                .append("\n\n")
+            sb.append("Customer ID,Customer Name,Address,Collection Date,Bill Amount,Duplicate,Office Handover\n")
+            bills.sortedWith(compareBy({ it.collectionDateEpochDay }, { it.customerId })).forEach { b ->
+                sb.append(csv(b.customerId)).append(',')
+                    .append(csv(b.customerName)).append(',')
+                    .append(csv(b.address)).append(',')
+                    .append(csv(DateUtils.formatDateIso(b.collectionDateEpochDay))).append(',')
+                    .append(csv(DateUtils.formatMinorPlain(b.amountMinor))).append(',')
+                    .append(csv(if (b.isDuplicate) "YES" else "NO")).append(',')
+                    .append(csv(if (b.isHandedOver) "Handed Over" else "Pending")).append('\n')
+            }
+            sb.append('\n').append(csv(FOOTER_LINE)).append('\n')
+
+            val bytes = sb.toString().toByteArray(Charsets.UTF_8)
+            if (targetUri != null) {
+                context.contentResolver.openOutputStream(targetUri)?.use { it.write(bytes); it.flush() }
+                    ?: error("Cannot write CSV to selected file.")
+                null
+            } else {
+                val file = File(reportsDir(context), "${fileNamePrefix}_${System.currentTimeMillis()}.csv")
+                file.writeBytes(bytes)
+                file
+            }
+        }
+    }
+
+    private fun csv(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+
+    private fun truncate(text: String, maxWidth: Float, paint: Paint): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
+            end--
+        }
+        return text.substring(0, end.coerceAtLeast(1)) + "…"
+    }
+}

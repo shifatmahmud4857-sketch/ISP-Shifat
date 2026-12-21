@@ -6,12 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [BillRecordEntity::class],
-    version = 1,
+    entities = [BillRecordEntity::class, AuditLogEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class BillDatabase : RoomDatabase() {
     abstract fun billDao(): BillDao
+    abstract fun auditLogDao(): AuditLogDao
 
     companion object {
         @Volatile
@@ -22,9 +23,9 @@ abstract class BillDatabase : RoomDatabase() {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     BillDatabase::class.java,
-                    "bill_collect.db"
+                    "bill_collect_v2.db"
                 )
-                    .fallbackToDestructiveMigration(false)
+                    .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }
             }
